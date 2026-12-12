@@ -35,7 +35,7 @@ if HIER not in sys.path:
     sys.path.insert(0, HIER)
 
 from test_medientasten_verhalten import (  # noqa: E402
-    _block_ende, _handy, _js_funktion, _js_zeile, _lauf, _modul_js, _pc, _pc_helfer)
+    _block_ende, _handy, _handy_teile, _js_funktion, _js_zeile, _lauf, _modul_js, _pc, _pc_helfer)
 
 FOLGEN = r"""
 const eps=[
@@ -411,12 +411,10 @@ _els['dev-pc']={classList:{toggle(){}}}; _els['dev-handy']={classList:{toggle(){
 
 def _handy_alles():
     h = _handy()
-    namen = ("esc", "libFind", "aktuelleListe", "setDev", "spiel", "steuer", "handyNachbar",
-             "handyEnde", "handyMedienInfo", "handyMedienAnmelden", "mitCode", "lsSchreiben")
     m = re.search(r"^const _el=document\.getElementById\('el'\);$.*?^handyMedienAnmelden\(\);$", h,
                   re.M | re.S)
     assert m, "Listener-Block der Handy-Seite nicht gefunden"
-    return [_modul_js(), _js_zeile(h, "const medienS=")] + [_js_funktion(h, n) for n in namen] + [m.group(0)]
+    return _handy_teile() + [m.group(0)]
 
 
 def test_handy_verdrahtung_und_pc_sperre(tmp_path):

@@ -18,6 +18,7 @@ cmdNowRender();
 fbEmpfangVerkabeln();                             // Fernbedienung: hört AB START zu —
                                                   // sonst wäre ihr „TV an"-Knopf tot
 laden();
+lautLaden();                                      // Lautstärke-Werte der Titel
 libLaden();                                       // Bibliothek sofort laden (Player braucht sie)
 plLaden();
 aboLaden();

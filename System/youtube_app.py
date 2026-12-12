@@ -45,6 +45,7 @@ import abrufweg             # Ausweich-Leiter bei 403 + Einstellung „Abrufweg�
 import cookie_kopie         # Firefox-Cookies samt WAL für yt-dlp (Lehre aus ein anderes Projekt, 24.09.2026)
 import json_ablage as ablage       # gemeinsamer Kern: atomares Schreiben mit Wiederholung (F5)
 import geo
+import lautheit             # Lautstärke angleichen: messen, merken, Faktor (12.12.2026)
 import links                # reine Link-Deutung (Gesamtprüfung Y2); die App ruft links.X
 import medien_smtc          # Windows-Medienanmeldung des VLC-Motors (pywinrt erst bei Bedarf)
 import musik_einstufung     # Musik-Einstufung und Titel-Helfer (Gesamtprüfung Y3); die App ruft musik_einstufung.X
@@ -138,6 +139,7 @@ CONFIG_PFAD = os.path.join(DATEN_DIR, "config.json")
 QUEUE_PFAD = os.path.join(DATEN_DIR, "warteschlange.json")
 GELADEN_PFAD = os.path.join(DATEN_DIR, "geladen_log.json")  # „Datenbank" fertiger Downloads
 PLAYLIST_PFAD = os.path.join(DATEN_DIR, "playlists.json")
+LAUTHEIT_PFAD = os.path.join(DATEN_DIR, "lautheit.json")   # gemessene Lautheit je Datei
 STATUS_PFAD = os.path.join(DATEN_DIR, "yt_status.json")   # fürs Dashboard (read-only Konsument)
 # Film-Fundament (Doku/SYNC_FILME_SPEC.md): eigenes Modul, Einbahn-Regel wie
 # geo/vpn — filme importiert NIE youtube_app. Braucht DATEN_DIR (Testmodus!).
@@ -1609,6 +1611,74 @@ def _pfad_zu_key(key):
     return _datei_aus(_datei_index().get(vid), qual)
 
 
+# ---- Lautstärke angleichen (12.12.2026) ---------------------------------------
+# Ein Nutzer: „Einige Songs sind mega laut und andere sind mega leise.“ Bis 1.4.6
+# regelte die Oberfläche den Ausgang langsam nach; der nächste Titel begann also
+# mit dem Faktor des vorigen. Jetzt ist jede Datei einmal gemessen (lautheit.py),
+# und PC-Oberfläche, Handy-Seite und VLC setzen ihren Faktor vor dem ersten Ton.
+_lautheit = lautheit.Lautheit(lambda: LAUTHEIT_PFAD, lambda: _ffmpeg_exe())
+LAUTHEIT_WARTEN = 3.0                # s: so lange wartet ein Titel ohne Messwert höchstens auf seinen Start
+
+
+def lautheit_werte():
+    """{Schlüssel: Dezibel} aller gemessenen Titel. Was noch fehlt, misst der
+    Hintergrundlauf ab jetzt nach."""
+    werte, fehlt, idx = {}, [], None
+    for key, e in _geladen_schnappschuss():
+        pfad = e.get("pfad")
+        if not (pfad and os.path.isfile(pfad)):
+            if idx is None:                          # nur nötig, wenn eine Datei verschoben wurde
+                idx = _datei_index()
+            vid, _, qual = key.partition("|")
+            pfad = _datei_aus(idx.get(vid), qual)
+        if not pfad:
+            continue
+        db = _lautheit.db(pfad)
+        if db is not None:
+            werte[key] = db
+        if not _lautheit.frisch(pfad):
+            fehlt.append(pfad)
+    _lautheit.anstossen(fehlt)
+    return werte
+
+
+def lautheit_holen(key, warten=LAUTHEIT_WARTEN):
+    """Der Titel soll jetzt spielen: seine Dezibel, notfalls sofort gemessen.
+    db None und laeuft True heißt: die Messung braucht länger als `warten`."""
+    pfad = _pfad_zu_key(key)
+    db, laeuft = _lautheit.holen(pfad, warten) if pfad else (None, False)
+    return {"id": key, "db": db, "laeuft": laeuft}
+
+
+def lautheit_nach_download(item):
+    """Frisch Geladenes gleich messen, damit schon das erste Abspielen passt."""
+    e = _geladen.get(_geladen_key(item.get("url") or "", item.get("qualitaet") or ""))
+    if e and e.get("pfad"):
+        _lautheit.anstossen([e["pfad"]])
+
+
+def _lautheit_hintergrund():
+    """Einmal nach dem Start: alles messen, was noch keinen Wert hat."""
+    time.sleep(20)
+    try:
+        lautheit_werte()
+    except Exception as e:                           # noqa: BLE001 — Kür, nie den Start stören
+        _sag(f"Lautstärke-Messung nicht gestartet: {e}", logging.WARNING)
+
+
+def _medien_ersetzen(tmp, pfad):
+    """os.replace für Mediendateien: gelingt auch, während die Lautstärke-Messung
+    sie liest (POSIX-Umbenennen aus json_ablage). Wo das Laufwerk das nicht kann,
+    kurz warten: ein Lied ist in rund einer Sekunde gemessen."""
+    for versuch in range(10):
+        try:
+            return ablage._json_ersetzen(tmp, pfad) if os.name == "nt" else os.replace(tmp, pfad)
+        except PermissionError:
+            if versuch == 9:
+                raise
+            time.sleep(0.3)
+
+
 # ---- Media-Streaming mit Range (fürs Abspielen/Suchen im HTML5-Player)
 
 _MIME = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".opus": "audio/ogg", ".ogg": "audio/ogg",
@@ -2192,7 +2262,7 @@ def _tags_in_datei(key, e):
         subprocess.run(cmd, capture_output=True, timeout=120,
                        creationflags=subprocess.CREATE_NO_WINDOW)
         if os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
-            os.replace(tmp, pfad)
+            _medien_ersetzen(tmp, pfad)
             # ffmpeg hat die Datei NEU geschrieben: Id-Tag sichern (könnte im
             # Remux verloren gehen) und DANACH den Fingerabdruck erneuern —
             # sonst zeigt das gespeicherte fp auf einen Inhalt, den es nicht
@@ -2287,7 +2357,7 @@ def _cover_in_datei(key, e, bild):
         subprocess.run(cmd, capture_output=True, timeout=120,
                        creationflags=subprocess.CREATE_NO_WINDOW)
         if os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
-            os.replace(tmp, pfad)
+            _medien_ersetzen(tmp, pfad)
             # Datei neu geschrieben -> Id-Tag sichern, dann fp/Größe erneuern
             # (dieselbe Kette wie in _tags_in_datei, Bibliothek 2.0).
             if e.get("idtag"):
@@ -2931,6 +3001,15 @@ _vlc = {"instanz": None, "spieler": None, "key": "", "grund": "", "vol_wunsch": 
         "hwnd_pid": 0,                               # ... und der Prozess, dem es gehört
         "hwnd_spiel": 0,                             # Fenster, in das das LAUFENDE Medium rendert
         "pause_seit": None}                          # Beginn der laufenden Pause (_pause_uhr)
+# Lautstärke angleichen am VLC (12.12.2026): `norm` ist der Schalter der
+# Oberfläche, `eq_db` der gesetzte Faktor (None: kein Equalizer), `norm_offen`
+# heißt, dass die Messung beim Start des Titels noch lief.
+_vlc.update(norm=True, eq_db=None, norm_offen=False)
+# Gemessen 12.12.2026 (VLC 3.0.24, Ausgabe in eine Datei): Der Equalizer senkt
+# den Ton bei 0 dB in allen Bändern um genau 12,04 dB (Faktor 0,25); so viel
+# Vorverstärkung hebt das auf. Mehr als +20 dB nimmt VLC nicht,
+# verstärken kann es also höchstens um 7,96 dB (absenken beliebig).
+VLC_EQ_DB = 12.04
 _vlc_lock = threading.RLock()   # RLock: die Selbstheilung wiederholt den Befehl im Lock
 
 
@@ -3158,7 +3237,7 @@ def _vlc_reset():
                 obj.release()
             except Exception:                        # noqa: BLE001 — schon tot ist auch ok
                 pass
-    _vlc.update(instanz=None, spieler=None, key="", grund="", pause_seit=None)
+    _vlc.update(instanz=None, spieler=None, key="", grund="", pause_seit=None, eq_db=None)
 
 
 def _vlc_spieler():
@@ -3393,6 +3472,39 @@ def _smtc_einrichten(**kw):
     return _smtc
 
 
+def _vlc_verstaerkung(sp, db):
+    """Den Ton von VLC um `db` anheben oder senken, ohne den Lautstärkeregler
+    anzufassen; None nimmt den Equalizer wieder heraus. Wirkt anders als
+    audio_set_volume schon auf den ersten Ton, wenn es vor play() kommt."""
+    if db is None:
+        sp.set_equalizer(None)
+        return
+    import vlc
+    e = vlc.AudioEqualizer()                         # alle Bänder auf 0
+    try:
+        e.set_preamp(min(20.0, db + VLC_EQ_DB))
+        sp.set_equalizer(e)                          # libvlc kopiert die Werte
+    finally:
+        e.release()
+
+
+def _vlc_angleichen(sp, key):
+    """Den Faktor für `key` setzen. Filme und Sender stehen nicht in der
+    Bibliothek und bleiben, wie sie sind. Unter _vlc_lock rufen."""
+    soll, offen = None, False
+    if _vlc.get("norm", True) and key in _geladen:
+        d = lautheit_holen(key, 0)
+        soll, offen = d["db"], d["laeuft"]
+    _vlc["norm_offen"] = offen
+    if soll == _vlc.get("eq_db"):
+        return
+    try:
+        _vlc_verstaerkung(sp, soll)
+        _vlc["eq_db"] = soll
+    except Exception:                                # noqa: BLE001 — Kür, der Titel spielt auch ohne
+        pass
+
+
 def vlc_status():
     """Status-Häppchen für die Oberfläche (1-s-Takt, solange Gerät VLC aktiv)."""
     sp = _vlc["spieler"]
@@ -3464,6 +3576,8 @@ def vlc_kommando(daten):
             pass
     if cmd == "medien":
         daten = {"cmd": "status"}
+    if cmd == "play" and not daten.get("url") and daten.get("norm", True):
+        lautheit_holen(daten.get("key") or "")       # vor der Sperre: kann kurz dauern (neue Datei)
     with _vlc_lock:
         antwort = _vlc_kommando_kern(daten)
         st = antwort
@@ -3517,6 +3631,8 @@ def _vlc_kommando_kern(daten):
                     if not (pfad and os.path.isfile(pfad)):
                         return {**vlc_status(), "fehler": "Datei nicht gefunden"}
                     sp.set_media(_vlc["instanz"].media_new(pfad))
+                _vlc["norm"] = daten.get("norm", True) is not False
+                _vlc_angleichen(sp, "" if daten.get("url") else daten.get("key") or "")
                 sp.play()
                 _vlc["key"] = daten.get("key") or ""
                 # Wohin rendert DIESES Medium? set_hwnd wirkt erst beim
@@ -3583,6 +3699,9 @@ def _vlc_kommando_kern(daten):
             elif cmd == "vol":
                 _vlc["vol_wunsch"] = max(0, min(125, int(daten.get("wert") or 0)))
                 sp.audio_set_volume(_vlc["vol_wunsch"])
+            elif cmd == "norm":                      # Schalter „Lautstärke angleichen“
+                _vlc["norm"] = bool(daten.get("wert"))
+                _vlc_angleichen(sp, _vlc.get("key") or "")
             elif cmd == "rate":
                 try:
                     sp.set_rate(max(0.25, min(4.0, float(daten.get("wert") or 1))))
@@ -3644,6 +3763,8 @@ def _vlc_kommando_kern(daten):
             w = _vlc.get("vol_wunsch")
             if w is not None and sp.audio_get_volume() != w:
                 sp.audio_set_volume(w)
+            if _vlc.get("norm_offen"):               # Messung lief beim Start noch: Wert nachreichen
+                _vlc_angleichen(sp, _vlc.get("key") or "")
             # Ton-Sprache (05.08., Mehrspur-Filme): gleiches Nachzieh-Muster —
             # die Spur-Liste ist erst NACH dem asynchronen Start gefüllt.
             if _vlc.get("ton_wunsch"):
@@ -5394,7 +5515,7 @@ def metadaten_backfill():
                     capture_output=True, timeout=120,
                     creationflags=subprocess.CREATE_NO_WINDOW)
                 if r.returncode == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
-                    os.replace(tmp, pfad)
+                    _medien_ersetzen(tmp, pfad)
                     geheilt += 1
                 elif os.path.exists(tmp):
                     os.remove(tmp)
@@ -6509,6 +6630,7 @@ def _download_lauf(item, erzwingen=False, mit_cookies=True, extra_opts=None, geo
         # der Mediendatei kann sie also nicht mehr verwaisen lassen.
         auto_umbenennen_nach_download(item)
         autotag_nach_download(item)                   # Build 136 (der Besitzer): direkt benennen
+        lautheit_nach_download(item)
     except AbbruchError:
         item["status"] = "pausiert"
         item["phase"] = ""
@@ -7338,6 +7460,7 @@ LAN_ERLAUBT = {
     # Status und Bibliothek lesen
     ("GET", "/api/status"): ("Status lesen (ohne Code, Pfade und Einstellungen)", None),
     ("GET", "/api/bibliothek"): ("Bibliothek lesen", None),
+    ("GET", "/api/lautheit"): ("Lautstärke-Angleich je Titel lesen", None),
     ("GET", "/api/playlists"): ("Playlists lesen", None),
     ("GET", "/api/playlist_export"): ("Playlist als M3U lesen", None),
     ("GET", "/api/abos"): ("Abos lesen", None),
@@ -7440,6 +7563,7 @@ ROUTEN = {
     ("GET", "/api/status"): "_get_status",
     ("GET", "/addon.xpi"): "_get_addon_xpi",
     ("GET", "/api/bibliothek"): "_get_bibliothek",
+    ("GET", "/api/lautheit"): "_get_lautheit",
     ("GET", "/api/playlists"): "_get_playlists",
     ("GET", "/api/abos"): "_get_abos",
     ("GET", "/api/kanal_info"): "_get_kanal_info",
@@ -7874,6 +7998,11 @@ class Handler(BaseHTTPRequestHandler):
         # F7: bibliothek_liste arbeitet auf einem Schnappschuss (F6); der
         # Ordnerlauf (_datei_index) und das Senden halten keine Sperre.
         _antwort(self, 200, {"items": bibliothek_liste()})
+
+    def _get_lautheit(self):
+        # ohne id: alle bekannten Werte; mit id: dieser Titel soll gleich spielen
+        key = (parse_qs(urlparse(self.path).query).get("id") or [""])[0]
+        _antwort(self, 200, lautheit_holen(key) if key else {"werte": lautheit_werte()})
 
     def _get_playlists(self):
         with _io_lock:                            # F7: Text unter der Sperre, Senden danach
@@ -9075,6 +9204,7 @@ def main():
     threading.Thread(target=titel_abgleich, daemon=True).start()     # Build 141: Anzeige folgt dem Dateinamen
     threading.Thread(target=_abos_hintergrund, daemon=True).start()  # Abos auf neue Videos prüfen
     threading.Thread(target=_einsortieren_hintergrund, daemon=True).start()  # verschobene Dateien zurücksortieren
+    threading.Thread(target=_lautheit_hintergrund, daemon=True).start()   # fehlende Lautstärke-Messungen
     update.cleanup_old_exe()                                          # Reste früherer Selbst-Updates
     threading.Thread(target=_update_hintergrund, daemon=True).start()  # Auto-Update (Vorgabe AN, nur im Leerlauf)
     _sag(f"SyncYouTube läuft: {url}")

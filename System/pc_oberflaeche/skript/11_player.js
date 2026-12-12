@@ -622,10 +622,84 @@ const VIZMODES=[['balken','📊','Balken'],['spiegel','🪞','Spiegel-Balken'],[
   ['spektro','🌈','Spektrogramm'],['aus','▫','Aus']];
 let vizMode='balken';
 try{const v=localStorage.getItem('ytdl_viz'); if(v&&VIZMODES.some(m=>m[0]===v))vizMode=v;}catch(e){}
-let audioCtx=null, vizAnalyser=null, vizSrc=null, vizGain=null, normGain=null, vizEl=null, vizRAF=null, vizFarbe='#c9952b';
-let normAn=lsLesen('ytdl_norm')==='1';
-function normSetzen(an){ normAn=!!an; lsSchreiben('ytdl_norm',normAn?'1':'0');
-  if(!normAn&&normGain){try{normGain.gain.value=1;}catch(e){}} }
+let audioCtx=null, vizAnalyser=null, vizGain=null, vizEl=null, vizRAF=null, vizFarbe='#c9952b';
+/* ---- Lautstärke angleichen (12.12.2026: „Einige Songs sind mega laut und andere
+   sind mega leise.") Der Server misst jede Datei einmal (lautheit.py) und nennt
+   je Titel die Dezibel bis zum gemeinsamen Bezug. Jedes Element bekommt SEINEN
+   Faktor vor dem ersten Ton und behält ihn; es wird nichts nachgeregelt, also
+   hängt auch nichts am Bildtakt (der ruht im verdeckten Fenster).
+   Leiser macht die Lautstärke des Elements, lauter ein eigener Verstärker
+   (Web Audio), denn über 1 geht `volume` nicht. Der Regler (plVol) bleibt der
+   Wert des Nutzers. ---- */
+let normAn=lsLesen('ytdl_norm')!=='0';               // ab Werk an; '0' steht nur, wo jemand bewusst ausgeschaltet hat
+const lautDb=new Map();                                // Titel -> Dezibel
+const LAUT_WARTEN_MS=4000;                             // so lange wartet ein Titel ohne Messwert höchstens
+async function lautLaden(){                            // alle bekannten Werte auf einmal (Seitenstart)
+  try{const r=await fetch('/api/lautheit'), d=await r.json();
+    Object.entries(d.werte||{}).forEach(([k,v])=>lautDb.set(k,v));}catch(e){}
+}
+async function lautHolen(key){                         // EIN Titel: der Server misst ihn sofort; true = Wert da
+  try{const r=await fetch('/api/lautheit?id='+encodeURIComponent(key)), d=await r.json();
+    if(!d.laeuft)lautDb.set(key,+d.db||0);}catch(e){}  // nicht messbar = unverändert spielen
+  return lautDb.has(key);
+}
+function lautVorlaeufig(){                             // noch kein Wert: das Übliche dieser Bibliothek
+  const w=[...lautDb.values()].sort((a,b)=>a-b); return w.length?w[w.length>>1]:0;
+}
+function lautFaktor(key){
+  return normAn?Math.pow(10,(lautDb.has(key)?lautDb.get(key):lautVorlaeufig())/20):1;
+}
+function tonKette(el){                                 // eigener Verstärker des Elements; null ohne Web Audio
+  if(el._normGain)return el._normGain;
+  const AC=window.AudioContext||window.webkitAudioContext; if(!AC)return null;
+  try{
+    audioCtx=audioCtx||new AC();
+    if(audioCtx.state==='suspended')audioCtx.resume();
+    const g=audioCtx.createGain(); g.connect(audioCtx.destination);
+    audioCtx.createMediaElementSource(el).connect(g);  // ein Element = genau ein Source-Node
+    return el._normGain=g;
+  }catch(e){return null;}                              // Element spielt normal weiter
+}
+/* DIE eine Stelle für die Lautstärke eines Player-Elements: Regler × Anteil in
+   der Überblendung (0–1) × Faktor des Titels. */
+function elLautstaerke(el,anteil){
+  if(!el)return;
+  if(anteil!==undefined)el._anteil=anteil;
+  const f=el._faktor||1, v=plVol/100*(el._anteil===undefined?1:el._anteil);
+  const g=f>1?tonKette(el):el._normGain;
+  try{if(g)g.gain.value=Math.max(1,f);}catch(e){}
+  try{el.volume=Math.max(0,Math.min(1,v*(g?Math.min(1,f):f)));}catch(e){}
+}
+function lautAnwenden(el,key,anteil){
+  if(!el)return;
+  clearInterval(el._gleiten); el._lautKey=key; el._faktor=lautFaktor(key); elLautstaerke(el,anteil);
+}
+async function lautStarten(el,key){                    // Titel ohne Wert: erst messen lassen, dann spielen
+  let offen=true; el.addEventListener('play',()=>{offen=false;});   // selbst gestartet: nicht noch einmal
+  await Promise.race([lautHolen(key),new Promise(r=>setTimeout(r,LAUT_WARTEN_MS))]);
+  if(!el.isConnected)return;                           // inzwischen ein anderer Titel
+  if(offen){lautAnwenden(el,key); el.play().catch(()=>{});}
+  if(!lautDb.has(key)||el._faktor!==lautFaktor(key))lautNachholen(el,key);
+}
+async function lautNachholen(el,key){                  // der Titel spielt schon (lange Datei): Wert nachreichen
+  while(el.isConnected||el===xfNext||el===adoptEl){
+    if(lautDb.has(key)||await lautHolen(key)){lautGleiten(el,key); return;}
+    await new Promise(r=>setTimeout(r,1000));
+  }
+}
+function lautGleiten(el,key){                          // in 1,5 s zum richtigen Faktor, ohne Sprung
+  const von=el._faktor||1, nach=lautFaktor(key); let i=0;
+  clearInterval(el._gleiten); if(von===nach)return;
+  const uhr=el._gleiten=setInterval(()=>{i++;
+    el._faktor=i<30?von*Math.pow(nach/von,i/30):nach; elLautstaerke(el);
+    if(i>=30)clearInterval(uhr);},50);
+}
+function normSetzen(an){
+  normAn=!!an; lsSchreiben('ytdl_norm',normAn?'1':'0');
+  if(vlcAktiv())vlcBefehl('norm',{wert:normAn});
+  [document.getElementById('pl-el'),xfNext].forEach(el=>{if(!el||!el._lautKey)return;
+    lautAnwenden(el,el._lautKey); if(normAn&&!lautDb.has(el._lautKey))lautNachholen(el,el._lautKey);});
+}
 function vizFarbeAktualisieren(){
   try{vizFarbe=(getComputedStyle(document.documentElement).getPropertyValue('--akz')||'').trim()||'#c9952b';}catch(e){}
 }
@@ -657,33 +731,28 @@ function eqPopover(ev){
     if(p&&!p.contains(e2.target)&&!(e2.target.closest&&e2.target.closest('[onclick*="eqPopover"]'))){p.remove();document.removeEventListener('pointerdown',zu);}},true),0);
 }
 
-// Audio-Element in den Web-Audio-Graphen hängen: src -> gain -> EQ… -> analyser -> Ausgang.
+// Audio-Element in den Web-Audio-Graphen hängen: src -> eigener Verstärker (tonKette)
+// -> gain -> EQ… -> analyser -> Ausgang.
 // gain dient dem sanften Ausblenden beim Crossfade. Wichtig: Ton MUSS immer die
 // Destination erreichen (sonst stumm), auch wenn Analyser/Gain/EQ scheitern.
 function vizVerbinde(el){
   if(el===vizEl)return;
-  const AC=window.AudioContext||window.webkitAudioContext; if(!AC)return;
+  const src=tonKette(el); if(!src){vizAnalyser=null; return;}
   try{
-    audioCtx=audioCtx||new AC();
     if(audioCtx.state==='suspended')audioCtx.resume();
-    const src=audioCtx.createMediaElementSource(el);   // ein Element = genau ein Source-Node
-    if(vizSrc){try{vizSrc.disconnect();}catch(e){}}
-    if(normGain){try{normGain.disconnect();}catch(e){}}
+    if(vizEl&&vizEl._normGain){try{vizEl._normGain.disconnect();}catch(e){}}
     if(vizGain){try{vizGain.disconnect();}catch(e){}}
     if(vizAnalyser){try{vizAnalyser.disconnect();}catch(e){}}
-    vizSrc=src;
     try{
-      normGain=audioCtx.createGain(); normGain.gain.value=1;   // Lautstärke-Angleich (Auto-Level)
       vizGain=audioCtx.createGain(); vizGain.gain.value=1;     // Crossfade-Ausblenden
       vizAnalyser=audioCtx.createAnalyser(); vizAnalyser.fftSize=256; vizAnalyser.smoothingTimeConstant=0.8;
       // Equalizer-Kette: je Band ein Peaking-Filter
       eqFilters=EQ_BANDS.map((f,i)=>{const bq=audioCtx.createBiquadFilter();
         bq.type='peaking'; bq.frequency.value=f; bq.Q.value=1; bq.gain.value=eqWerte[i]||0; return bq;});
-      // Graph: src -> normGain -> vizGain -> EQ… -> analyser -> Ausgang
-      src.connect(normGain); normGain.connect(vizGain);
       let prev=vizGain; eqFilters.forEach(bq=>{prev.connect(bq); prev=bq;});
       prev.connect(vizAnalyser); vizAnalyser.connect(audioCtx.destination);
-    }catch(e){ vizAnalyser=null; vizGain=null; normGain=null; eqFilters=[]; try{src.connect(audioCtx.destination);}catch(e2){} }
+      src.disconnect(); src.connect(vizGain);          // vom direkten Weg in die Kette umhängen
+    }catch(e){ vizAnalyser=null; vizGain=null; eqFilters=[]; try{src.connect(audioCtx.destination);}catch(e2){} }
     vizEl=el;
   }catch(e){ vizAnalyser=null; }                        // Element spielt normal weiter
 }
@@ -694,14 +763,6 @@ function vizStart(){ if(!vizRAF)vizLoop(); }
 let vizMatrixDrops=null;
 function vizLoop(){
   vizRAF=requestAnimationFrame(vizLoop);
-  // Lautstärke-Angleich (läuft unabhängig vom Visualizer): Ausgangs-RMS langsam auf ein Ziel regeln.
-  if(normAn && normGain && vizAnalyser){
-    const buf=new Uint8Array(vizAnalyser.fftSize); vizAnalyser.getByteTimeDomainData(buf);
-    let s=0; for(let i=0;i<buf.length;i++){const v=(buf[i]-128)/128; s+=v*v;}
-    const rms=Math.sqrt(s/buf.length);
-    if(rms>0.02){ const ziel=Math.max(0.3, Math.min(3, normGain.gain.value*(0.18/rms)));
-      normGain.gain.value += (ziel-normGain.gain.value)*0.03; }   // langsam = kein Pumpen
-  }
   const cv=document.getElementById('pl-viz'); if(!cv)return;
   if(cv.width!==cv.clientWidth)cv.width=cv.clientWidth;
   if(cv.height!==cv.clientHeight)cv.height=cv.clientHeight;
@@ -808,7 +869,7 @@ function xfNachfolgerGilt(d){                          // ist der vorbereitete T
   return !!(xfNext&&d.art==='titel'&&d.xf&&playerState.queue[d.idx]===xfNext._key);
 }
 function xfZuruecknehmen(el){                          // Übergang verwerfen, alter Titel wieder in eingestellter Lautstärke
-  xfAbbrechen(); if(el){el._xf=false; try{el.volume=plVol/100;}catch(e){}}
+  xfAbbrechen(); if(el){el._xf=false; elLautstaerke(el,1);}
 }
 function xfPruefen(){                                  // Regel umgestellt (Sleep, Wiederholen): darf die Blende noch?
   if(xfNext&&!xfNachfolgerGilt(nachEnde(xfNext._key)))xfZuruecknehmen(document.getElementById('pl-el'));
@@ -834,11 +895,12 @@ function starteCrossfade(cur, restSek){
   // endet der Titel nach der halben Zeit. Automix mit Dauer „aus" meint 6 s.
   const rate=cur.playbackRate>0?cur.playbackRate:1;
   const dauer=Math.max(0.3, Math.min(crossfadeSek||6, restSek)/rate);
-  const nx=new Audio('/media?id='+encodeURIComponent(key)); nx.volume=0; nx._ni=ni; nx._key=key;
+  const nx=new Audio('/media?id='+encodeURIComponent(key)); nx._ni=ni; nx._key=key; lautAnwenden(nx,key,0);
   nx.defaultPlaybackRate=rate; nx.playbackRate=rate;   // Nachfolger im selben Tempo (sonst Tempo-Sprung bei der Übernahme)
   nx._xfAlt=cur; nx._xfT0=performance.now(); nx._xfDauer=dauer; nx._xfRate=rate; nx._xfP=0;
   nx._xfRest0=(cur.duration-cur.currentTime)||restSek; // wirkliche Restzeit (Automix startet vor dem Fenster)
   xfNext=nx;
+  if(normAn&&!lautDb.has(key))lautNachholen(nx,key);
   nx.play().catch(()=>{});
   (function ramp(){                                    // aktuellen Titel aus-, nächsten einblenden
     if(xfNext!==nx)return;                             // übernommen oder zurückgenommen
@@ -856,13 +918,12 @@ function xfLautstaerke(){
   const pZeit=(performance.now()-nx._xfT0)/(nx._xfDauer*1000);
   const pRest=cur.duration?((nx._xfRest0-(cur.duration-cur.currentTime))/nx._xfRate)/nx._xfDauer:0;
   const p=nx._xfP=Math.min(1,Math.max(nx._xfP,pZeit,pRest||0));
-  const v=plVol/100;
-  if(vizGain){try{vizGain.gain.value=1-p;}catch(e){}} else {try{cur.volume=v*(1-p);}catch(e){}}
-  try{nx.volume=v*p;}catch(e){}
+  if(vizGain){try{vizGain.gain.value=1-p;}catch(e){}} else elLautstaerke(cur,1-p);
+  elLautstaerke(nx,p);
 }
 function xfUebernehmen(idx){                           // Titel-Ende: vorbereitetes Element übernehmen (idx: frisch entschieden)
   if(!xfNext)return false;
-  adoptEl=xfNext; xfNext=null; adoptEl.volume=plVol/100; adoptEl._xfAlt=null;
+  adoptEl=xfNext; xfNext=null; elLautstaerke(adoptEl,1); adoptEl._xfAlt=null;
   if(adoptEl.paused)adoptEl.play().catch(()=>{});      // Gapless: gepuffertes Element startet SOFORT
   playerState.idx=(idx===undefined)?adoptEl._ni:idx;
   renderPlayerMedia(); return true;
@@ -871,7 +932,8 @@ function gaplessPreload(el){                           // nächsten Titel nur PU
   const ni=xfNaechsterIndex(el); if(ni<0)return;
   const key=playerState.queue[ni]; if(!xfIstAudio(key))return;
   xfNext=new Audio('/media?id='+encodeURIComponent(key));
-  xfNext.preload='auto'; xfNext._ni=ni; xfNext._key=key;
+  xfNext.preload='auto'; xfNext._ni=ni; xfNext._key=key; lautAnwenden(xfNext,key);
+  if(normAn&&!lautDb.has(key))lautNachholen(xfNext,key);
 }
 function uebergangTick(el){                            // ein Ticker für alle Übergangs-Arten
   if(!el.duration)return;
@@ -888,7 +950,7 @@ function uebergangTick(el){                            // ein Ticker für alle �
     // Automix: wird das Outro leise (RMS fällt), JETZT weich überblenden — sonst spätestens kurz vor Ende
     let rms=1;
     if(vizAnalyser){const buf=new Uint8Array(vizAnalyser.fftSize); vizAnalyser.getByteTimeDomainData(buf);
-      let s=0; for(let i=0;i<buf.length;i++){const v=(buf[i]-128)/128; s+=v*v;} rms=Math.sqrt(s/buf.length);}
+      let s=0; for(let i=0;i<buf.length;i++){const v=(buf[i]-128)/128; s+=v*v;} rms=Math.sqrt(s/buf.length)/(el._faktor||1);}   // die Datei zählt, nicht ihr Faktor
     if(rms<0.06||rest<=Math.max(4,crossfadeSek||6)){el._xf=true; starteCrossfade(el,Math.min(rest,crossfadeSek||6));}
   }
 }
@@ -1081,7 +1143,7 @@ function plbSeekEnd(v){spulenAuf(v); plbSeekAktiv=false;}
 function plbVol(v){plVol=Math.max(0,Math.min(100,+v||0));
   lsSchreiben('ytdl_vol',plVol);
   if(vlcAktiv())vlcBefehl('vol',{wert:plVol});   // Gerät VLC hört auf dieselbe Lautstärke
-  const el=document.getElementById('pl-el'); if(el)el.volume=plVol/100;
+  elLautstaerke(document.getElementById('pl-el'));
   // Mini-Player- und Video-Leisten-Regler zeigen immer denselben Stand
   document.querySelectorAll('.pl-bvol').forEach(s=>{if(+s.value!==plVol)s.value=plVol;});}
 function plbFullscreen(){const m=document.getElementById('pl-media'); if(!m)return;

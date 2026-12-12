@@ -2008,7 +2008,7 @@ def test_cover_und_genre_wandern_in_datei_und_bibliothek():
     assert "def _cover_in_datei" in quelle, "Kein Cover-Einbett-Schritt"
     i = quelle.index("def _cover_in_datei")
     block = quelle[i:quelle.index("\ndef ", i + 1)]
-    assert ".covertmp" in block and "os.replace" in block, (
+    assert ".covertmp" in block and "_medien_ersetzen(tmp, pfad)" in block, (
         "Cover-Einbettung ist nicht nicht-destruktiv (tmp + replace fehlt)")
     # Genre: nur belegt schreiben (Leitsatz: falsche Tags wandern beim Kopieren mit).
     j = quelle.index("def _tags_in_datei")

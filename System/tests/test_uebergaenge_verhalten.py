@@ -44,6 +44,11 @@ KERN = ("aktKey", "queueIdxPassend", "nachEnde", "playerAdvance", "xfAbbrechen",
         "starteCrossfade", "xfLautstaerke", "xfUebernehmen", "gaplessPreload", "uebergangTick",
         "plTitelEnde", "renderPlayerMedia", "sleepSetzen", "sleepAusloesen", "sleepLabel",
         "repeatCycle")
+# Lautstärke angleichen (12.12.2026): jedes Player-Element bekommt seine Lautstärke
+# über elLautstaerke. Hier ist der Schalter aus (Faktor 1); den Angleich selbst
+# prüft test_lautheit_oberflaeche.py.
+LAUT = ("lautFaktor", "lautVorlaeufig", "tonKette", "elLautstaerke", "lautAnwenden", "lautHolen",
+        "lautStarten", "lautNachholen", "lautGleiten")
 # In dieser Runde neu: fehlen sie (Rot-Lauf am alten Stand), bleiben sie weg —
 # wer sie braucht, bricht dann mit „… is not defined". Dass es sie gibt,
 # erzwingt test_uebergangs_bausteine_gibt_es.
@@ -102,13 +107,15 @@ const r3=v=>Math.round(v*1000)/1000;
 """
 
 
-def _kern(q, *extra):
-    """Attrappe + Baustein + echter Player-Kern der Seite."""
+def _kern(q, *extra, laut=False):
+    """Attrappe + Baustein + echter Player-Kern der Seite; laut=True: mit Angleich."""
     teile = [UMGEBUNG, _modul_js(), _js_zeile(q, "const medienS="), _js_zeile(q, "let sleepTimer=")]
     teile += _pc_helfer()
     teile += [_js_funktion(q, n) for n in KERN + extra
               if n not in NEU or re.search(r"^function " + n + r"\(", q, re.M)]
-    return teile
+    teile += [_js_zeile(q, "let normAn="), _js_zeile(q, "const lautDb="), _js_zeile(q, "const LAUT_WARTEN_MS="),
+              "let audioCtx=null;"] + [_js_funktion(q, n) for n in LAUT]
+    return teile if laut else teile + ["normAn=false;"]
 
 
 def test_uebergangs_bausteine_gibt_es():

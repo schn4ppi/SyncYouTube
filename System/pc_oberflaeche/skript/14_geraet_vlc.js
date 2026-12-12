@@ -96,7 +96,7 @@ function renderPlayerVlc(media,x,k){
   // und bei eingeschalteten Untertiteln lädt VLC die .vtt als eigene Spur.
   const w=wiedergabeFuer(x);
   vlcRateLetzte=w.speed||playSpeed||1;
-  vlcBefehl('play',{key:k,vol:plVol,rate:vlcRateLetzte,sub:subMode!=='aus',ton:w.ton||''}).then(s=>{
+  vlcBefehl('play',{key:k,vol:plVol,norm:normAn,rate:vlcRateLetzte,sub:subMode!=='aus',ton:w.ton||''}).then(s=>{
     if(s&&!s.verfuegbar){                              // VLC unterwegs verschwunden -> Rückfall
       toast(s.grund||'VLC nicht gefunden — der Browser-Player übernimmt.');
       plGeraet='browser'; lsSchreiben('ytdl_geraet','browser');
@@ -131,7 +131,7 @@ function vlcNeustart(){
   const k=aktKey(); if(!k)return;
   const w=wiedergabeFuer(libFind(k));
   const pos=Math.max(0,(vlcPosLetzte||0)-3);
-  vlcBefehl('play',{key:k,vol:plVol,rate:(w.speed||playSpeed||1),sub:subMode!=='aus',pos,ton:w.ton||''});
+  vlcBefehl('play',{key:k,vol:plVol,norm:normAn,rate:(w.speed||playSpeed||1),sub:subMode!=='aus',pos,ton:w.ton||''});
   toast('↻ VLC neu verbunden'+(pos>0?' — weiter bei '+zeit(pos):''));
 }
 /* Etappe set_hwnd (Freigabe): läuft die Oberfläche in der PROGRAMM-HÜLLE

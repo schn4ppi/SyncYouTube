@@ -591,8 +591,12 @@ aus({vlcCalls, kachel:_FAKE.metadata&&_FAKE.metadata.title});
 def _handy_teile():
     h = _handy()
     namen = ("esc", "libFind", "aktuelleListe", "setDev", "spiel", "steuer", "handyNachbar",
-             "handyEnde", "handyMedienInfo", "handyMedienAnmelden", "mitCode", "lsSchreiben")
-    return [_modul_js(), _js_zeile(h, "const medienS=")] + [_js_funktion(h, n) for n in namen]
+             "handyEnde", "handyMedienInfo", "handyMedienAnmelden", "mitCode", "lsSchreiben",
+             "lautSetzen", "lautHolen", "normMalen")
+    # Lautstärke angleichen ist hier aus; geprüft wird es in test_lautheit_oberflaeche.py.
+    umgebung = ("var normAn=false, lautDb={}, regler=1; globalThis.VOL_GEHT=true; _els.norm={};"
+                " for(const k of ['normzeile','normhinweis'])_els[k]={style:{}};")
+    return [_modul_js(), umgebung, _js_zeile(h, "const medienS=")] + [_js_funktion(h, n) for n in namen]
 
 
 def test_handy_sperrbildschirm_steuert_das_handy(tmp_path):

@@ -628,6 +628,14 @@ def _youtube_sperre_frei(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _lautheit_frisch(monkeypatch):
+    """Gemerkte Lautstärke-Werte sind Modul-Zustand; der Ort der Datei kommt aus
+    LAUTHEIT_PFAD und liegt damit in tmp_path."""
+    monkeypatch.setattr(youtube_app, "_lautheit", youtube_app.lautheit.Lautheit(
+        lambda: youtube_app.LAUTHEIT_PFAD, lambda: youtube_app._ffmpeg_exe()))
+
+
+@pytest.fixture(autouse=True)
 def _aufloese_plaetze_frisch(monkeypatch):
     """Die zwei Plätze des Auflösens (F2) sind Modul-Zustand. Steckt unter Last
     noch ein Faden eines früheren Tests in seinem Platz, fehlte er dem nächsten

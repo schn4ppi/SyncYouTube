@@ -36,6 +36,8 @@ function renderPlayerMedia(){
   // PROGRAMM-HÜLLE rendert VLC eingebettet ins eigene Fenster (set_hwnd).
   const vlcHier=plGeraet==='vlc'&&(istAudio||!!window.pywebview);
   if(!vlcHier&&plGeraet==='vlc')vlcBefehl('stop');     // Fund: sonst spielt VLC-Audio unterm Browser-Video weiter
+  // Noch kein Messwert (gerade importiert): der Titel startet, sobald er da ist (lautStarten).
+  const warten=normAn&&!uebernahme&&!lautDb.has(k);
   if(vlcHier){                                         // Gerät „VLC": Motor auf dem PC statt <audio>/<video>
     xfAbbrechen();                                     // Crossfade gehört dem Browser-Element
     renderPlayerVlc(media,x,k);
@@ -48,11 +50,11 @@ function renderPlayerMedia(){
       :`<img class="pl-cover" src="/api/cover?id=${encodeURIComponent(k)}" style="cursor:pointer" onerror="this.style.display='none'">`;
     media.innerHTML=`<canvas id="pl-viz" class="pl-viz"></canvas><div class="pl-vizwrap">${t}</div>`+
       `<div class="pl-subzeile" id="pl-sub-anzeige" style="display:none"></div>`+plBarHTML(false)+
-      (uebernahme?'':`<audio id="pl-el" autoplay src="${src}"></audio>`);
+      (uebernahme?'':`<audio id="pl-el" ${warten?'':'autoplay '}src="${src}"></audio>`);
     if(uebernahme){uebernahme.id='pl-el'; uebernahme.controls=false; uebernahme.className=''; media.appendChild(uebernahme);}
   }else{
     xfAbbrechen();                                     // Video: kein Crossfade
-    media.innerHTML=`<video id="pl-el" autoplay src="${src}"></video>`+
+    media.innerHTML=`<video id="pl-el" ${warten?'':'autoplay '}src="${src}"></video>`+
       `<div class="pl-subzeile" id="pl-sub-anzeige" style="display:none"></div>`+plBarHTML(true);
   }
   const el=document.getElementById('pl-el');
@@ -90,7 +92,8 @@ function renderPlayerMedia(){
     el.addEventListener('timeupdate',()=>subTick(el));   // Untertitel/Karaoke mitlaufen lassen
     el.addEventListener('play',()=>karLauf(el));         // Karaoke-Wischer im Bildtakt (Build 115)
     if(istAudio)el.addEventListener('timeupdate',()=>uebergangTick(el));   // Gapless/Crossfade/Automix
-    try{el.volume=plVol/100;}catch(e){}                   // gemerkte Lautstärke anwenden
+    lautAnwenden(el,k,1);                                 // gemerkte Lautstärke × Faktor des Titels, vor dem ersten Ton
+    if(warten)lautStarten(el,k);
     // Klick IRGENDWO in die Player-Fläche = Pause/Play (unsere Leiste ausgenommen)
     media.onclick=ev=>{
       if(ev.target.closest&&ev.target.closest('.pl-bar'))return;
@@ -116,6 +119,8 @@ function renderPlayerMedia(){
   renderKapitel(x);                                    // YouTube-Kapitel als Sprungmarken
   subLaden(k);                                         // Untertitel für den neuen Titel holen
   canvasAnwenden();                                    // animierter Cover-Hintergrund (falls an)
+  const danach=playerState.queue[playerState.idx+1];   // Wert des nächsten Titels schon besorgen
+  if(normAn&&danach&&!lautDb.has(danach))lautHolen(danach);
 }
 function plQueueKlick(i){
   if(i===playerState.idx){                             // schon aktiv -> Pause/Play statt Neustart

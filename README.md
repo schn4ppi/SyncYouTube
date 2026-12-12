@@ -41,7 +41,11 @@ tägliche Update-Check gegen dieses GitHub-Repo, standardmäßig an und abschalt
 - **Zufall und Wiederholen als getrennte Schalter** (Spotify-Muster, eigene SVG-Icons);
   Einzeltitel zu Ende → automatisch der nächste Bibliotheks-Titel (Autoplay)
 - 8 Visualizer (Balken/Spiegel/Welle/Oszilloskop/Radial/Matrix/Spektrogramm), Canvas-Cover-Hintergrund
-- Übergänge: Gapless / Crossfade (0–12 s) / Automix · Equalizer + Lautstärke-Angleich
+- Übergänge: Gapless / Crossfade (0–12 s) / Automix · Equalizer
+- **Titel gleich laut** (ab Werk an, abschaltbar): Jede Datei wird einmal nach EBU R 128 gemessen,
+  neue gleich nach dem Laden, vorhandene nach und nach im Hintergrund. Beim Abspielen gilt der
+  Ausgleich ab dem ersten Ton (Bezug -18 LUFS, Spitze höchstens -1 dBTP), auch in VLC und bei
+  Übergängen. Die Dateien bleiben unverändert
 - Untertitel → **Karaoke** (Original-Sprache, japanisch automatisch als **Romaji**) → Transkript,
   fehlende Untertitel lädt die App still von YouTube nach
 - YouTube-Kapitel als Sprungmarken, Sleep-Timer, 📻 Endlos-Radio
@@ -74,7 +78,9 @@ tägliche Update-Check gegen dieses GitHub-Repo, standardmäßig an und abschalt
 **Extras**
 - 📱 Handy-Fernsteuerung im Heim-WLAN (opt-in, Zugangscode, Gerät wählbar wie bei Spotify Connect);
   spielt das Handy selbst, meldet die Seite Titel, Cover und ⏮ ⏯ ⏭ für den Sperrbildschirm an
-  (Media Session API; ob und wie das Handy sie zeigt, entscheidet sein Browser)
+  (Media Session API; ob und wie das Handy sie zeigt, entscheidet sein Browser).
+  „Titel gleich laut“ senkt dort laute Titel ab; am iPhone und iPad geht das nicht, weil eine
+  Webseite die Lautstärke dort nicht ändern darf
 - 🎬 **Filme und Serien aus dem eigenen Jellyfin** im Fernsehmodus: Katalog, Abspielen,
   gemerkte Stelle, Wünsche über Jellyseerr. Jedes Profil verbindet **sein eigenes Konto**
   („Eigenes Konto verbinden“); die Anmeldung liegt nur im Windows-Schlüsselbund dieses

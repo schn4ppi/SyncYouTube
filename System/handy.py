@@ -44,6 +44,8 @@ h1{font-family:Consolas,monospace;color:#37f000;font-size:18px;letter-spacing:.0
 .big{width:56px;height:56px;border-radius:50%;border:1px solid #37f000;background:#122a12;color:#8dff6a;font-size:22px}
 .mid{width:46px;height:46px;border-radius:50%;border:1px solid #234a23;background:#0e150e;color:#a9c8a9;font-size:18px}
 #vol{width:100%;margin-top:12px;accent-color:#37f000}
+#normzeile{display:block;margin-top:10px;font-size:13px;color:#a9c8a9}
+#norm{accent-color:#37f000}
 #suche{width:100%;padding:11px 12px;border-radius:10px;border:1px solid #234a23;background:#0e150e;color:#e7f0e7;
   font-size:15px;margin-bottom:8px}
 .row{display:flex;align-items:center;gap:10px;padding:9px 6px;border-bottom:1px solid #142014;cursor:pointer}
@@ -83,6 +85,9 @@ footer .ctrl{margin:0}
         <button class="mid" onclick="steuer('next')">⏭</button>
       </div>
       <input type="range" id="vol" min="0" max="100" value="100" oninput="setVol(this.value)">
+      <label id="normzeile"><input type="checkbox" id="norm" onchange="normSetzen(this.checked)"> Titel gleich laut</label>
+      <div class="hint" id="normhinweis">Am iPhone und iPad darf eine Webseite die Lautstärke nicht ändern:
+        Titel spielen hier so laut, wie sie aufgenommen sind.</div>
     </div>
     <input id="suche" placeholder="🔍 Bibliothek durchsuchen…" oninput="malen()">
     <div id="liste"></div>
@@ -143,7 +148,7 @@ function appZeigen(){
 function setDev(d){dev=d; lsSchreiben('ytdl_dev',d);
   document.getElementById('dev-pc').classList.toggle('an',d==='pc');
   document.getElementById('dev-handy').classList.toggle('an',d==='handy');
-  document.getElementById('vol').style.display=(d==='handy')?'':'none';
+  normMalen();
   document.getElementById('tipp').textContent=(d==='pc')?'Tippt einen Titel an → läuft am PC.':'Tippt einen Titel an → läuft hier am Handy.';
   // Auf „PC" umgestellt: das Handy hört auf. Befund 23.09.: es spielte weiter,
   // und am Titelende schickte es 'next' an den PC — der sprang ungewollt weiter.
@@ -151,6 +156,7 @@ function setDev(d){dev=d; lsSchreiben('ytdl_dev',d);
   // auf dem Sperrbildschirm (gemessen: „YTDL · Handy" blieb als toter Knopf).
   if(d==='pc'){medienS.freigeben(document.getElementById('el')); medienS.leeren();}
 }
+async function lautLaden(){try{const d=await (await api('/api/lautheit')).json(); Object.assign(lautDb,d.werte||{});}catch(e){}}
 async function ladenBib(){const r=await api('/api/bibliothek'); const j=await r.json();
   daten=(j.items||[]).filter(x=>x.vorhanden); malen();}
 function malen(){
@@ -162,15 +168,48 @@ function malen(){
     `<div class="rt"><div class="rtt">${esc(x.titel)}</div><div class="rts">${esc(x.uploader||'')}</div></div></div>`).join('');
 }
 function libFind(id){return daten.find(x=>x.id===id);}
-function spiel(id){
-  aktuell=libFind(id);
+/* Lautstärke angleichen (12.12.2026): Der Server nennt je Titel die Dezibel bis
+   zum gemeinsamen Bezug (derselbe Wert wie am PC). Nur über `volume`: Ein
+   Verstärker (Web Audio) könnte die Wiedergabe bei gesperrtem Bildschirm
+   anhalten, und dafür ist diese Seite da. Leise Titel werden darum nur so weit
+   lauter, wie der Regler noch Luft hat. iOS nimmt `volume` gar nicht an
+   (VOL_GEHT): dort gibt es keinen Angleich, und die Seite sagt es. */
+let normAn=lsLesen('ytdl_norm')!=='0', lautDb={}, regler=1;
+function lautSetzen(){
+  const db=(normAn&&aktuell&&lautDb[aktuell.id])||0;
+  document.getElementById('el').volume=Math.max(0,Math.min(1,regler*Math.pow(10,db/20)));
+}
+async function lautHolen(id){
+  try{const d=await (await api('/api/lautheit?id='+encodeURIComponent(id))).json();
+    if(!d.laeuft)lautDb[id]=+d.db||0;}catch(e){}
+}
+function normMalen(){                                  // Regler und Schalter nur, wo sie wirken; sonst der Hinweis
+  const zeige=(id,an)=>{document.getElementById(id).style.display=(dev==='handy'&&an)?'':'none';};
+  zeige('vol',VOL_GEHT); zeige('normzeile',VOL_GEHT); zeige('normhinweis',!VOL_GEHT);
+}
+function normSetzen(an){
+  normAn=!!an; lsSchreiben('ytdl_norm',normAn?'1':'0');
+  if(normAn&&aktuell&&!(aktuell.id in lautDb))lautHolen(aktuell.id).then(lautSetzen);
+  lautSetzen();
+}
+async function spiel(id){
+  const x=aktuell=libFind(id);
   document.getElementById('nowtitel').textContent=aktuell?aktuell.titel:'';
   document.getElementById('nowsub').textContent=aktuell?(aktuell.uploader||''):'';
   if(dev==='handy'){
     const el=document.getElementById('el');
+    if(normAn&&VOL_GEHT&&!(id in lautDb)){              // neuer Titel: der Server misst ihn kurz
+      await lautHolen(id);
+      if(aktuell!==x||dev!=='handy')return;             // inzwischen ein anderer Titel oder der PC
+    }
+    lautSetzen();                                       // vor dem ersten Ton
     el.src=mitCode('/media?id='+encodeURIComponent(id));      // der Zugang reist im Cookie
     el.play(); document.getElementById('pp').textContent='⏸';
     handyMedienInfo(aktuell,id);
+    while(normAn&&VOL_GEHT&&aktuell===x&&!(id in lautDb)){   // lange Datei: den Wert nachreichen
+      await new Promise(r=>setTimeout(r,1000));
+      await lautHolen(id); lautSetzen();
+    }
   }else{
     remote('playkey',id);
   }
@@ -220,11 +259,17 @@ function handyMedienAnmelden(){
 }
 function aktuelleListe(){const q=(document.getElementById('suche').value||'').toLowerCase();
   return daten.filter(x=>!q||(x.titel+' '+(x.uploader||'')).toLowerCase().includes(q)).map(x=>x.id);}
-function setVol(v){const el=document.getElementById('el'); if(el)el.volume=Math.max(0,Math.min(1,v/100));}
+function setVol(v){regler=Math.max(0,Math.min(1,v/100)); lautSetzen();}
 async function remote(cmd,key){try{await api('/api/remote',{method:'POST',
   headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd,key:key||''})});}catch(e){}}
 
 const _el=document.getElementById('el');
+document.getElementById('norm').checked=normAn;
+/* Nimmt dieser Browser `volume` an? iOS nicht; seit iOS 15 liest es sich im
+   selben Augenblick noch wie geändert und springt danach zurück (so prüft es
+   auch video.js), darum zweimal nachsehen. */
+_el.volume=0.5; let VOL_GEHT=_el.volume===0.5;
+setTimeout(()=>{VOL_GEHT=_el.volume===0.5; lautSetzen(); normMalen();},0);
 _el.addEventListener('ended',handyEnde);
 _el.addEventListener('pause',()=>{document.getElementById('pp').textContent='▶'; if(dev==='handy')medienS.zustand('paused');});
 _el.addEventListener('play',()=>{document.getElementById('pp').textContent='⏸'; if(dev==='handy')medienS.zustand('playing');});
@@ -234,7 +279,7 @@ _el.addEventListener('play',()=>{document.getElementById('pp').textContent='⏸'
   if(dev==='handy')medienS.zustand(_el.paused?'paused':'playing');}));
 handyMedienAnmelden();
 
-function start(){ladenBib();}
+function start(){lautLaden(); ladenBib();}
 /* Start: Ein Code von früher (localStorage) geht EINMAL an den Server (der
    setzt das Cookie) und wird danach entfernt, ob richtig oder nicht; nur bei
    einem Netzfehler bleibt er für den nächsten Versuch. Dann: Zugang über das
