@@ -46,6 +46,7 @@ import cookie_kopie         # Firefox-Cookies samt WAL für yt-dlp (Lehre aus ei
 import json_ablage as ablage       # gemeinsamer Kern: atomares Schreiben mit Wiederholung (F5)
 import geo
 import lautheit             # Lautstärke angleichen: messen, merken, Faktor (12.12.2026)
+import lautheitskopien      # ausgeglichene Kopien für iPhone und iPad (25.12.2026)
 import links                # reine Link-Deutung (Gesamtprüfung Y2); die App ruft links.X
 import medien_smtc          # Windows-Medienanmeldung des VLC-Motors (pywinrt erst bei Bedarf)
 import musik_einstufung     # Musik-Einstufung und Titel-Helfer (Gesamtprüfung Y3); die App ruft musik_einstufung.X
@@ -140,6 +141,7 @@ QUEUE_PFAD = os.path.join(DATEN_DIR, "warteschlange.json")
 GELADEN_PFAD = os.path.join(DATEN_DIR, "geladen_log.json")  # „Datenbank" fertiger Downloads
 PLAYLIST_PFAD = os.path.join(DATEN_DIR, "playlists.json")
 LAUTHEIT_PFAD = os.path.join(DATEN_DIR, "lautheit.json")   # gemessene Lautheit je Datei
+LAUTHEITSKOPIEN_DIR = os.path.join(DATEN_DIR, "lautheitskopien")   # Zwischenspeicher, jederzeit entbehrlich
 STATUS_PFAD = os.path.join(DATEN_DIR, "yt_status.json")   # fürs Dashboard (read-only Konsument)
 # Film-Fundament (Doku/SYNC_FILME_SPEC.md): eigenes Modul, Einbahn-Regel wie
 # geo/vpn — filme importiert NIE youtube_app. Braucht DATEN_DIR (Testmodus!).
@@ -1618,12 +1620,15 @@ def _pfad_zu_key(key):
 # und PC-Oberfläche, Handy-Seite und VLC setzen ihren Faktor vor dem ersten Ton.
 _lautheit = lautheit.Lautheit(lambda: LAUTHEIT_PFAD, lambda: _ffmpeg_exe())
 LAUTHEIT_WARTEN = 3.0                # s: so lange wartet ein Titel ohne Messwert höchstens auf seinen Start
+# iPhone und iPad lassen die Lautstärke nicht setzen; sie spielen eine
+# ausgeglichene Kopie (lautheitskopien.py, 25.12.2026).
+_lautheitskopien = lautheitskopien.Lautheitskopien(
+    lambda: LAUTHEITSKOPIEN_DIR, lambda: _ffmpeg_exe(), _lautheit, lambda text: _sag(text, logging.WARNING))
 
 
-def lautheit_werte():
-    """{Schlüssel: Dezibel} aller gemessenen Titel. Was noch fehlt, misst der
-    Hintergrundlauf ab jetzt nach."""
-    werte, fehlt, idx = {}, [], None
+def _geladen_mit_pfad():
+    """(Schlüssel, Pfad) aller geladenen Titel, deren Datei es gibt."""
+    idx = None
     for key, e in _geladen_schnappschuss():
         pfad = e.get("pfad")
         if not (pfad and os.path.isfile(pfad)):
@@ -1631,8 +1636,15 @@ def lautheit_werte():
                 idx = _datei_index()
             vid, _, qual = key.partition("|")
             pfad = _datei_aus(idx.get(vid), qual)
-        if not pfad:
-            continue
+        if pfad:
+            yield key, pfad
+
+
+def lautheit_werte():
+    """{Schlüssel: Dezibel} aller gemessenen Titel. Was noch fehlt, misst der
+    Hintergrundlauf ab jetzt nach."""
+    werte, fehlt = {}, []
+    for key, pfad in _geladen_mit_pfad():
         db = _lautheit.db(pfad)
         if db is not None:
             werte[key] = db
@@ -1648,6 +1660,14 @@ def lautheit_holen(key, warten=LAUTHEIT_WARTEN):
     pfad = _pfad_zu_key(key)
     db, laeuft = _lautheit.holen(pfad, warten) if pfad else (None, False)
     return {"id": key, "db": db, "laeuft": laeuft}
+
+
+def lautheit_kopie(key):
+    """Kennung der ausgeglichenen Kopie dieses Titels für /media?kopie=. Fehlt
+    sie, rechnet der Hintergrundlauf sie ab jetzt; gewartet wird nie."""
+    pfad = _pfad_zu_key(key)
+    kopie, laeuft = _lautheitskopien.bitten(pfad) if pfad else (None, False)
+    return {"id": key, "db": _lautheit.db(pfad) if pfad else None, "kopie": kopie, "laeuft": laeuft}
 
 
 def lautheit_nach_download(item):
@@ -8000,9 +8020,14 @@ class Handler(BaseHTTPRequestHandler):
         _antwort(self, 200, {"items": bibliothek_liste()})
 
     def _get_lautheit(self):
-        # ohne id: alle bekannten Werte; mit id: dieser Titel soll gleich spielen
-        key = (parse_qs(urlparse(self.path).query).get("id") or [""])[0]
-        _antwort(self, 200, lautheit_holen(key) if key else {"werte": lautheit_werte()})
+        # ohne id: alle bekannten Werte und fertigen Kopien; mit id: dieser Titel
+        # soll gleich spielen; dazu kopie=1: seine ausgeglichene Kopie vorbereiten
+        q = parse_qs(urlparse(self.path).query)
+        key = (q.get("id") or [""])[0]
+        if not key:
+            return _antwort(self, 200, {"werte": lautheit_werte(),
+                                        "kopien": _lautheitskopien.fertige(_geladen_mit_pfad())})
+        _antwort(self, 200, lautheit_kopie(key) if q.get("kopie") else lautheit_holen(key))
 
     def _get_playlists(self):
         with _io_lock:                            # F7: Text unter der Sperre, Senden danach
@@ -8356,8 +8381,11 @@ class Handler(BaseHTTPRequestHandler):
             _antwort(self, 404, {"fehler": "Untertitel-Datei nicht lesbar"})
 
     def _get_media(self):
-        key = (parse_qs(urlparse(self.path).query).get("id") or [""])[0]
-        pfad = _pfad_zu_key(key)
+        # kopie: genau diese ausgeglichene Kopie. Fehlt sie, gibt es 404 und nie
+        # still das Original: Der Player holt sich Stücke derselben Datei nach.
+        q = parse_qs(urlparse(self.path).query)
+        kopie = (q.get("kopie") or [""])[0]
+        pfad = _lautheitskopien.datei(kopie) if kopie else _pfad_zu_key((q.get("id") or [""])[0])
         if pfad and os.path.isfile(pfad):
             _stream_datei(self, pfad)
         else:

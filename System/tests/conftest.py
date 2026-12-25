@@ -633,6 +633,9 @@ def _lautheit_frisch(monkeypatch):
     LAUTHEIT_PFAD und liegt damit in tmp_path."""
     monkeypatch.setattr(youtube_app, "_lautheit", youtube_app.lautheit.Lautheit(
         lambda: youtube_app.LAUTHEIT_PFAD, lambda: youtube_app._ffmpeg_exe()))
+    monkeypatch.setattr(youtube_app, "_lautheitskopien", youtube_app.lautheitskopien.Lautheitskopien(
+        lambda: youtube_app.LAUTHEITSKOPIEN_DIR, lambda: youtube_app._ffmpeg_exe(),
+        youtube_app._lautheit, youtube_app._sag))
 
 
 @pytest.fixture(autouse=True)

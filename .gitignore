@@ -55,10 +55,14 @@
 !System/tools/medien_probe.py
 # 12.12.2026: misst im echten Browser, wie laut Titel ankommen.
 !System/tools/lautheit_probe.py
+# 25.12.2026: spielt die Handy-Seite in WebKit die ausgeglichenen Kopien?
+!System/tools/handy_webkit_probe.py
 !System/fernbedienung.py
 !System/geo.py
 # 12.12.2026: Lautstärke angleichen (messen, merken, Faktor).
 !System/lautheit.py
+# 25.12.2026: ausgeglichene Kopien für iPhone und iPad.
+!System/lautheitskopien.py
 !System/vpn.py
 # 25.09.2026: Struktur-Runde der Gesamtprüfung (Abschnitt 4): Teile von
 # youtube_app.py in eigene Module (Y2 Links deuten, Y3 Musik-Einstufung).

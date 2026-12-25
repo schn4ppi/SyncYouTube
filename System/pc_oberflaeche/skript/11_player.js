@@ -633,6 +633,9 @@ let audioCtx=null, vizAnalyser=null, vizGain=null, vizEl=null, vizRAF=null, vizF
    Wert des Nutzers. ---- */
 let normAn=lsLesen('ytdl_norm')!=='0';               // ab Werk an; '0' steht nur, wo jemand bewusst ausgeschaltet hat
 const lautDb=new Map();                                // Titel -> Dezibel
+/* Nimmt dieser Browser `volume` an? iPhone und iPad nicht; dort liest es sich im
+   selben Augenblick noch wie geändert, darum zweimal nachsehen (wie in handy.py). */
+let volGeht=true; {const p=document.createElement('audio'), sehen=()=>{volGeht=p.volume===0.5;}; p.volume=0.5; sehen(); setTimeout(sehen,0);}
 const LAUT_WARTEN_MS=4000;                             // so lange wartet ein Titel ohne Messwert höchstens
 async function lautLaden(){                            // alle bekannten Werte auf einmal (Seitenstart)
   try{const r=await fetch('/api/lautheit'), d=await r.json();
@@ -661,13 +664,15 @@ function tonKette(el){                                 // eigener Verstärker de
   }catch(e){return null;}                              // Element spielt normal weiter
 }
 /* DIE eine Stelle für die Lautstärke eines Player-Elements: Regler × Anteil in
-   der Überblendung (0–1) × Faktor des Titels. */
+   der Überblendung (0–1) × Faktor des Titels. Wo `volume` nichts bewirkt
+   (volGeht), trägt der Verstärker den ganzen Faktor, falls das Element schon
+   einen hat: Tontitel immer (vizVerbinde), Videos nur leise. */
 function elLautstaerke(el,anteil){
   if(!el)return;
   if(anteil!==undefined)el._anteil=anteil;
   const f=el._faktor||1, v=plVol/100*(el._anteil===undefined?1:el._anteil);
   const g=f>1?tonKette(el):el._normGain;
-  try{if(g)g.gain.value=Math.max(1,f);}catch(e){}
+  try{if(g)g.gain.value=volGeht?Math.max(1,f):f;}catch(e){}
   try{el.volume=Math.max(0,Math.min(1,v*(g?Math.min(1,f):f)));}catch(e){}
 }
 function lautAnwenden(el,key,anteil){

@@ -592,9 +592,9 @@ def _handy_teile():
     h = _handy()
     namen = ("esc", "libFind", "aktuelleListe", "setDev", "spiel", "steuer", "handyNachbar",
              "handyEnde", "handyMedienInfo", "handyMedienAnmelden", "mitCode", "lsSchreiben",
-             "lautSetzen", "lautHolen", "normMalen")
+             "lautSetzen", "lautHolen", "willKopie", "kopieHolen", "kopienVorbereiten", "kopieFehlt", "normMalen")
     # Lautstärke angleichen ist hier aus; geprüft wird es in test_lautheit_oberflaeche.py.
-    umgebung = ("var normAn=false, lautDb={}, regler=1; globalThis.VOL_GEHT=true; _els.norm={};"
+    umgebung = ("var normAn=false, lautDb={}, regler=1, kopien={}, kopieDb=0; globalThis.VOL_GEHT=true; _els.norm={};"
                 " for(const k of ['normzeile','normhinweis'])_els[k]={style:{}};")
     return [_modul_js(), umgebung, _js_zeile(h, "const medienS=")] + [_js_funktion(h, n) for n in namen]
 

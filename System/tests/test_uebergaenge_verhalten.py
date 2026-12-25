@@ -113,7 +113,7 @@ def _kern(q, *extra, laut=False):
     teile += _pc_helfer()
     teile += [_js_funktion(q, n) for n in KERN + extra
               if n not in NEU or re.search(r"^function " + n + r"\(", q, re.M)]
-    teile += [_js_zeile(q, "let normAn="), _js_zeile(q, "const lautDb="), _js_zeile(q, "const LAUT_WARTEN_MS="),
+    teile += [_js_zeile(q, "let normAn="), "let volGeht=true;", _js_zeile(q, "const lautDb="), _js_zeile(q, "const LAUT_WARTEN_MS="),
               "let audioCtx=null;"] + [_js_funktion(q, n) for n in LAUT]
     return teile if laut else teile + ["normAn=false;"]
 

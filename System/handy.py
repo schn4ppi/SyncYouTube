@@ -86,8 +86,8 @@ footer .ctrl{margin:0}
       </div>
       <input type="range" id="vol" min="0" max="100" value="100" oninput="setVol(this.value)">
       <label id="normzeile"><input type="checkbox" id="norm" onchange="normSetzen(this.checked)"> Titel gleich laut</label>
-      <div class="hint" id="normhinweis">Am iPhone und iPad darf eine Webseite die Lautstärke nicht ändern:
-        Titel spielen hier so laut, wie sie aufgenommen sind.</div>
+      <div class="hint" id="normhinweis">Am iPhone und iPad gilt der Schalter ab dem nächsten Titel. Spielt ein
+        Titel hier zum ersten Mal, kann er noch so laut sein, wie er aufgenommen ist; danach passt er.</div>
     </div>
     <input id="suche" placeholder="🔍 Bibliothek durchsuchen…" oninput="malen()">
     <div id="liste"></div>
@@ -156,7 +156,8 @@ function setDev(d){dev=d; lsSchreiben('ytdl_dev',d);
   // auf dem Sperrbildschirm (gemessen: „YTDL · Handy" blieb als toter Knopf).
   if(d==='pc'){medienS.freigeben(document.getElementById('el')); medienS.leeren();}
 }
-async function lautLaden(){try{const d=await (await api('/api/lautheit')).json(); Object.assign(lautDb,d.werte||{});}catch(e){}}
+async function lautLaden(){try{const d=await (await api('/api/lautheit')).json();
+  Object.assign(lautDb,d.werte||{}); Object.assign(kopien,d.kopien||{});}catch(e){}}
 async function ladenBib(){const r=await api('/api/bibliothek'); const j=await r.json();
   daten=(j.items||[]).filter(x=>x.vorhanden); malen();}
 function malen(){
@@ -171,25 +172,54 @@ function libFind(id){return daten.find(x=>x.id===id);}
 /* Lautstärke angleichen (12.12.2026): Der Server nennt je Titel die Dezibel bis
    zum gemeinsamen Bezug (derselbe Wert wie am PC). Nur über `volume`: Ein
    Verstärker (Web Audio) könnte die Wiedergabe bei gesperrtem Bildschirm
-   anhalten, und dafür ist diese Seite da. Leise Titel werden darum nur so weit
-   lauter, wie der Regler noch Luft hat. iOS nimmt `volume` gar nicht an
-   (VOL_GEHT): dort gibt es keinen Angleich, und die Seite sagt es. */
+   anhalten, und dafür ist diese Seite da. Was `volume` nicht kann, trägt eine
+   ausgeglichene Kopie vom Server (25.12.2026): alles auf iPhone und iPad, denn
+   iOS nimmt `volume` gar nicht an (VOL_GEHT), und überall sonst das
+   Lauterstellen leiser Titel. */
 let normAn=lsLesen('ytdl_norm')!=='0', lautDb={}, regler=1;
+let kopien={}, kopieDb=0;            // id -> Kennung der fertigen Kopie; Dezibel, die im laufenden Titel schon stecken
 function lautSetzen(){
-  const db=(normAn&&aktuell&&lautDb[aktuell.id])||0;
+  const db=((normAn&&aktuell&&lautDb[aktuell.id])||0)-kopieDb;
   document.getElementById('el').volume=Math.max(0,Math.min(1,regler*Math.pow(10,db/20)));
 }
 async function lautHolen(id){
   try{const d=await (await api('/api/lautheit?id='+encodeURIComponent(id))).json();
     if(!d.laeuft)lautDb[id]=+d.db||0;}catch(e){}
 }
-function normMalen(){                                  // Regler und Schalter nur, wo sie wirken; sonst der Hinweis
+function willKopie(id){return normAn&&(!VOL_GEHT||lautDb[id]>0);}
+async function kopieHolen(id){                         // bestellt die Kopie; true heißt: der Server rechnet noch
+  try{const d=await (await api('/api/lautheit?kopie=1&id='+encodeURIComponent(id))).json();
+    if(d.db!=null)lautDb[id]=+d.db;
+    if(d.kopie)kopien[id]=d.kopie; else delete kopien[id];
+    return !!d.laeuft;}catch(e){return false;}
+}
+/* Während x spielt: den nächsten Titel der Liste vorbereiten, danach x für das
+   nächste Mal. Der laufende Titel behält seine Quelle. */
+async function kopienVorbereiten(x){
+  const arr=aktuelleListe();
+  let offen=[arr[arr.indexOf(x.id)+1],x.id].filter((id,i,a)=>id&&a.indexOf(id)===i&&willKopie(id));
+  while(offen.length&&aktuell===x&&dev==='handy'&&normAn){
+    const rechnet=[]; for(const id of offen)if(await kopieHolen(id))rechnet.push(id);
+    offen=rechnet; if(offen.length)await new Promise(r=>setTimeout(r,2000));
+  }
+}
+/* Der Server hat die Kopie inzwischen verdrängt (4: Quelle nicht ladbar): dann
+   das Original. Bricht nur das Netz ab (2), beginnt der Titel nicht von vorn. */
+function kopieFehlt(){
+  const el=document.getElementById('el');
+  if(!aktuell||!el.error||el.error.code!==4||el.src.indexOf('&kopie=')<0)return;
+  delete kopien[aktuell.id]; spiel(aktuell.id);
+}
+function normMalen(){                                  // Regler nur, wo er wirkt; sonst der Hinweis
   const zeige=(id,an)=>{document.getElementById(id).style.display=(dev==='handy'&&an)?'':'none';};
-  zeige('vol',VOL_GEHT); zeige('normzeile',VOL_GEHT); zeige('normhinweis',!VOL_GEHT);
+  zeige('vol',VOL_GEHT); zeige('normzeile',true); zeige('normhinweis',!VOL_GEHT);
 }
 function normSetzen(an){
   normAn=!!an; lsSchreiben('ytdl_norm',normAn?'1':'0');
-  if(normAn&&aktuell&&!(aktuell.id in lautDb))lautHolen(aktuell.id).then(lautSetzen);
+  if(normAn&&aktuell){
+    if(VOL_GEHT&&!(aktuell.id in lautDb))lautHolen(aktuell.id).then(lautSetzen);
+    kopienVorbereiten(aktuell);
+  }
   lautSetzen();
 }
 async function spiel(id){
@@ -202,14 +232,17 @@ async function spiel(id){
       await lautHolen(id);
       if(aktuell!==x||dev!=='handy')return;             // inzwischen ein anderer Titel oder der PC
     }
+    // Am iPhone bis play() ohne Warten: Nur im Fingertipp selbst darf der Ton starten.
+    const kopie=willKopie(id)&&kopien[id]; kopieDb=kopie?lautDb[id]||0:0;
     lautSetzen();                                       // vor dem ersten Ton
-    el.src=mitCode('/media?id='+encodeURIComponent(id));      // der Zugang reist im Cookie
+    el.src=mitCode('/media?id='+encodeURIComponent(id)+(kopie?'&kopie='+kopie:''));   // der Zugang reist im Cookie
     el.play(); document.getElementById('pp').textContent='⏸';
     handyMedienInfo(aktuell,id);
     while(normAn&&VOL_GEHT&&aktuell===x&&!(id in lautDb)){   // lange Datei: den Wert nachreichen
       await new Promise(r=>setTimeout(r,1000));
       await lautHolen(id); lautSetzen();
     }
+    if(x)kopienVorbereiten(x);
   }else{
     remote('playkey',id);
   }
@@ -271,6 +304,7 @@ document.getElementById('norm').checked=normAn;
 _el.volume=0.5; let VOL_GEHT=_el.volume===0.5;
 setTimeout(()=>{VOL_GEHT=_el.volume===0.5; lautSetzen(); normMalen();},0);
 _el.addEventListener('ended',handyEnde);
+_el.addEventListener('error',kopieFehlt);
 _el.addEventListener('pause',()=>{document.getElementById('pp').textContent='▶'; if(dev==='handy')medienS.zustand('paused');});
 _el.addEventListener('play',()=>{document.getElementById('pp').textContent='⏸'; if(dev==='handy')medienS.zustand('playing');});
 // Zeitleiste auf dem Sperrbildschirm: beim ersten 'play' ist die Dauer noch

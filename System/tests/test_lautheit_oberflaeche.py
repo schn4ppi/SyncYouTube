@@ -176,6 +176,27 @@ const a=pegel(starte(0)), b=pegel(starte(1)); aus({a,soll:r3(.5*db(-9)),b,sollB:
     assert e["a"] == e["soll"] and e["b"] == e["sollB"], "Luft im Regler ersetzt den Verstärker"
 
 
+@pytest.mark.parametrize("nimmt_an, danach", [(False, 1), (True, 0.5)])
+def test_iphone_in_der_grossen_oberflaeche(tmp_path, nimmt_an, danach):
+    """Der QR-Code zum Koppeln führt hierher. iOS nimmt `volume` nicht an; ein
+    Tontitel läuft auf dieser Seite aber immer durch den eigenen Verstärker
+    (vizVerbinde), also trägt der dort den ganzen Faktor. Wie iOS sich beim
+    Nachsehen verhält: erst wie geändert, einen Augenblick später wieder 1."""
+    probe = _js_zeile(_pc(), "let volGeht=")
+    (e,) = _lauf(tmp_path, *_seite(r"""
+vizVerbinde=el=>{tonKette(el);};
+const p={volume:1}, alt=document.createElement; document.createElement=()=>p;
+{ """ + probe.replace("let volGeht=true;", "volGeht=true;") + r""" }
+document.createElement=alt; const gleich=volGeht; p.volume=%s; await new Promise(r=>setTimeout(r,5));
+lautDb.set('a',-9); lautDb.set('b',6); lautDb.set('c',0); plVol=100;
+const g=el=>r3(el._normGain.gain.value), a=starte(0), laut=g(a); normSetzen(false); const aus1=g(a); normSetzen(true);
+aus({gleich,volGeht,laut,aus1,wieder:g(a),leise:g(starte(1)),m9:r3(db(-9)),p6:r3(db(6))});
+""" % danach))
+    assert e["gleich"] is True and e["volGeht"] is nimmt_an
+    assert e["leise"] == e["p6"] and e["aus1"] == 1
+    assert e["laut"] == e["wieder"] == (1 if nimmt_an else e["m9"]), "leiser stellt sonst der Regler"
+
+
 def test_nichts_regelt_mehr_im_bildtakt_nach():
     q = _pc()
     assert "normGain" not in _js_funktion(q, "vizLoop") and "normAn" not in _js_funktion(q, "vizLoop")
@@ -208,14 +229,17 @@ _els['el']=_el; ['nowtitel','nowsub','pp'].forEach(k=>_els[k]={});
 var dev='handy', aktuell=null, VOL_GEHT=true;
 const _bib={}; function libFind(id){return _bib[id]=_bib[id]||{id,titel:id};} function mitCode(u){return u;} function handyMedienInfo(){} function remote(){}
 const _anfragen=[]; function api(u){return new Promise(r=>_anfragen.push({u,antwort:d=>r({ok:true,json:async()=>d})}));}
-const ruhe=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
+const ruhe=async()=>{for(let i=0;i<40;i++)await Promise.resolve();};
+let _liste=[]; function aktuelleListe(){return _liste;}
 """
 
 
 def _handy_teile(*extra):
     q = _handy()
-    return ["function lsLesen(){return null;} function lsSchreiben(){}", _js_zeile(q, "let normAn="), HANDY] + [
-        _js_funktion(q, n) for n in ("lautSetzen", "lautHolen", "spiel", "setVol", "normSetzen")] + list(extra)
+    return ["function lsLesen(){return null;} function lsSchreiben(){}", _js_zeile(q, "let normAn="),
+            _js_zeile(q, "let kopien="), HANDY] + [_js_funktion(q, n) for n in (
+                "lautLaden", "lautSetzen", "lautHolen", "willKopie", "kopieHolen", "kopienVorbereiten",
+                "spiel", "setVol", "normSetzen")] + list(extra)
 
 
 def test_handy_gleicht_vor_dem_ersten_ton_an(tmp_path):
@@ -249,14 +273,104 @@ _anfragen[0].antwort({db:-3}); await ruhe(); aus({n:_starts.length,src:_el.src})
     assert e["n"] == 1 and e["src"].endswith("id=b")
 
 
-def test_iphone_bleibt_ohne_angleich_und_ohne_wartezeit(tmp_path):
-    """iOS nimmt `volume` nicht an. Dort nichts vortäuschen: sofort abspielen, Hinweis zeigen."""
+# ------------------------------- Handy-Seite: ausgeglichene Kopien (25.12.2026)
+
+IPHONE = r"""
+VOL_GEHT=false; Object.defineProperty(_el,'volume',{get:()=>1,set(){}});
+const quelle=()=>_starts.length?_starts.at(-1)[0]:null, wuensche=()=>_anfragen.map(x=>x.u.split('?')[1]);
+"""
+
+
+def test_iphone_wartet_nie_und_spielt_beim_naechsten_mal_die_kopie(tmp_path):
+    """iOS nimmt `volume` nicht an: Dort trägt die Kopie vom Server den Angleich.
+    Fehlt sie, spielt sofort das Original; mitten im Titel wechselt nichts."""
+    (e,) = _lauf(tmp_path, *_handy_teile(IPHONE, r"""
+globalThis.setTimeout=f=>{f(); return 0;}; _liste=['a','b'];
+spiel('a'); const sofort=quelle(); await ruhe();
+const erst=wuensche(); _anfragen[0].antwort({db:5,kopie:null,laeuft:true}); await ruhe();
+_anfragen[1].antwort({db:-9,kopie:'ka',laeuft:false}); await ruhe();
+_anfragen[2].antwort({db:5,kopie:'kb',laeuft:false}); await ruhe();
+const mitten=[_starts.length,_el.src], fragen=wuensche();
+spiel('b'); const b=quelle(); spiel('a'); aus({sofort,erst,fragen,mitten,b,a:quelle()});
+"""))
+    assert e["sofort"] == "/media?id=a", "im Fingertipp selbst gestartet, ohne auf den Server zu warten"
+    assert e["erst"] == ["kopie=1&id=b"], "der nächste Titel der Liste wird zuerst vorbereitet"
+    assert e["fragen"] == ["kopie=1&id=b", "kopie=1&id=a", "kopie=1&id=b"], "nachgefragt wird nur, was noch rechnet"
+    assert e["mitten"] == [1, "/media?id=a"], "die Quelle wechselt nie mitten im Titel"
+    assert e["b"] == "/media?id=b&kopie=kb" and e["a"] == "/media?id=a&kopie=ka"
+
+
+def test_iphone_kennt_die_fertigen_kopien_vom_start_an(tmp_path):
+    (e,) = _lauf(tmp_path, *_handy_teile(IPHONE, r"""
+lautLaden(); await ruhe(); _anfragen[0].antwort({werte:{a:-9},kopien:{a:'ka'}}); await ruhe();
+spiel('a'); aus({q:quelle()});
+"""))
+    assert e["q"] == "/media?id=a&kopie=ka"
+
+
+def test_iphone_schalter_wirkt_ab_dem_naechsten_titel(tmp_path):
+    (e,) = _lauf(tmp_path, *_handy_teile(IPHONE, r"""
+kopien.a='ka'; lautDb.a=-9; spiel('a'); await ruhe(); _anfragen.length=0;
+normSetzen(false); const laeuft=[_starts.length,_el.src];
+spiel('a'); await ruhe(); const aus1=quelle(), fragen=wuensche();
+normSetzen(true); await ruhe(); const an=wuensche(); spiel('a'); aus({laeuft,aus1,fragen,an,wieder:quelle()});
+"""))
+    assert e["laeuft"] == [1, "/media?id=a&kopie=ka"]
+    assert e["aus1"] == "/media?id=a" and e["fragen"] == [], "ausgeschaltet entsteht auch keine Kopie"
+    assert e["an"] == ["kopie=1&id=a"] and e["wieder"] == "/media?id=a&kopie=ka"
+
+
+def test_verdraengte_kopie_heisst_original_spielen(tmp_path):
+    q = _handy()
+    (fehler,) = re.findall(r"_el\.addEventListener\('error',(\w+)\);", q)
+    (e,) = _lauf(tmp_path, *_handy_teile(IPHONE, _js_funktion(q, fehler), r"""
+kopien.a='ka'; spiel('a'); await ruhe();
+_el.error={code:2}; %(f)s(); const netz=_starts.length;           // Netz weg: nicht von vorn anfangen
+_el.error={code:4}; %(f)s(); const danach=[_starts.length,quelle()];
+%(f)s(); aus({netz,danach,ende:_starts.length});
+""" % {"f": fehler}))
+    assert e["netz"] == 1
+    assert e["danach"] == [2, "/media?id=a"]
+    assert e["ende"] == 2, "das Original wird nicht endlos neu versucht"
+
+
+def test_vorbereiten_endet_mit_dem_titel(tmp_path):
+    (e,) = _lauf(tmp_path, *_handy_teile(IPHONE, r"""
+globalThis.setTimeout=f=>{f(); return 0;}; _liste=['a'];
+spiel('a'); await ruhe(); dev='pc'; _anfragen[0].antwort({db:null,kopie:null,laeuft:true}); await ruhe();
+aus({n:_anfragen.length});
+"""))
+    assert e["n"] == 1
+
+
+def test_android_nimmt_die_kopie_nur_fuer_leise_titel(tmp_path):
+    """Leiser stellt dort der Regler; lauter als die Datei kann nur die Kopie."""
+    (e,) = _lauf(tmp_path, *_handy_teile(r"""
+_liste=['leise','laut']; lautDb.leise=6; lautDb.laut=-9; Object.assign(kopien,{leise:'kl',laut:'kx'});
+spiel('laut'); const laut=_starts.at(-1); spiel('leise'); await ruhe(); const leise=_starts.at(-1);
+const fragen=_anfragen.map(x=>x.u.split('?')[1]); normSetzen(false); const aus1=r3(_el.volume);
+normSetzen(true); aus({laut,leise,fragen,aus1,soll:r3(db(-6)),laut_soll:r3(db(-9)),an:_el.volume});
+"""))
+    assert e["laut"] == ["/media?id=laut", e["laut_soll"]]
+    assert e["leise"] == ["/media?id=leise&kopie=kl", 1], "der Angleich steckt schon in der Kopie"
+    assert e["fragen"] == ["kopie=1&id=leise"]
+    assert e["aus1"] == e["soll"] and e["an"] == 1, "ausschalten wirkt sofort: wieder so leise wie aufgenommen"
+
+
+def test_schalter_steht_auf_jedem_handy_und_der_hinweis_nur_am_iphone(tmp_path):
     q = _handy()
     (e,) = _lauf(tmp_path, *_handy_teile(_js_funktion(q, "normMalen"), r"""
 ['vol','normzeile','normhinweis'].forEach(k=>_els[k]={style:{}});
 const sicht=()=>['vol','normzeile','normhinweis'].filter(k=>_els[k].style.display==='');
 normMalen(); const android=sicht(); VOL_GEHT=false; normMalen(); const iphone=sicht();
-spiel('a'); aus({n:_starts.length,anfragen:_anfragen.length,android,iphone});
+dev='pc'; normMalen(); aus({android,iphone,pc:sicht()});
 """))
-    assert e == {"n": 1, "anfragen": 0, "android": ["vol", "normzeile"], "iphone": ["normhinweis"]}
+    assert e == {"android": ["vol", "normzeile"], "iphone": ["normzeile", "normhinweis"], "pc": []}
     assert "normMalen()" in _js_funktion(q, "setDev")
+    hinweis = re.search(r'id="normhinweis">(.*?)</div>', q, re.S).group(1)
+    assert "nächsten Titel" in hinweis and "nicht ändern" not in hinweis
+
+
+def test_handy_seite_bleibt_ohne_web_audio():
+    """Ein Verstärker könnte die Wiedergabe bei gesperrtem Bildschirm anhalten."""
+    assert not re.search(r"AudioContext|createGain|createMediaElementSource", _handy())

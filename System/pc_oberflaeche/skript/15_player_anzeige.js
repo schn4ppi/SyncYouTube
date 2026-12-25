@@ -102,7 +102,7 @@ function renderPlayerMedia(){
     plBarIdleInit(media,el);                              // Leiste blendet bei Maus-Ruhe aus (YouTube-Stil)
     seitenverhaeltnisAnwenden();                          // Build 130: 16:9 fest (der Besitzer)
   }
-  if(el && istAudio){ vizVerbinde(el); vizFarbeAktualisieren(); vizModeRender(); vizStart(); }
+  if(el && istAudio){ vizVerbinde(el); elLautstaerke(el); vizFarbeAktualisieren(); vizModeRender(); vizStart(); }
   else{ media.classList.remove('viz-an'); }             // Video: kein Visualizer-Overlay
   document.getElementById('pl-titel').textContent=x.titel;
   medienInfoSetzen(x,k);                               // Windows-Overlay + Medientasten
