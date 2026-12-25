@@ -722,7 +722,7 @@ select,input[type=text]{background:#171310;border:1px solid #3a332e;border-radiu
   height:var(--feld-h);padding-top:0;padding-bottom:0;line-height:1}
 .tog,.cmd-dl{display:inline-flex;align-items:center;justify-content:center}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 2px}
-.chip{padding:3px 11px;border-radius:999px;font-size:12px;border:1px solid #3a332e;background:#171310;color:#d7c7bd}
+.chip{gap:.3em;padding:3px 11px;border-radius:999px;font-size:12px;border:1px solid #3a332e;background:#171310;color:#d7c7bd}
 .chip b{font-weight:600}
 .chip.laeuft b{color:#e6c34a}.chip.fertig b{color:#6fcf7f}.chip.fehler b{color:#e08a6a}
 .titel{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}

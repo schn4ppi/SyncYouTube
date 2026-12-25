@@ -151,3 +151,13 @@ def test_bedienelemente_nutzen_die_groessen_tokens():
     assert not schuldige, (
         "Diese Regeln setzen wieder eine eigene Hoehe statt --pille-h/--feld-h:\n  "
         + "\n  ".join(schuldige))
+
+
+def test_kaestchen_im_log_trennen_zahl_und_wort():
+    """„12 insgesamt“, nicht „12insgesamt“ (Rückmeldung 29.09.2026, JN56): Seit
+    der gemeinsamen Höhe ist `.chip` eine flexible Box, und die verschluckt das
+    Leerzeichen zwischen `<b>Zahl</b>` und Wort (gemessen: 0 px). Den Abstand
+    setzt darum die Regel selbst."""
+    rumpf = _ohne_kommentar(_regel(_quelle(), ".chip"))
+    treffer = re.search(r"(?:^|;)\s*gap\s*:\s*([\d.]+)(em|px)", rumpf)
+    assert treffer and float(treffer.group(1)) > 0, f".chip ohne Abstand: {rumpf!r}"
