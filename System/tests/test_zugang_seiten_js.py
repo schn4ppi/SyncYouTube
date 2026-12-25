@@ -393,7 +393,7 @@ def test_playlist_werkzeuge_im_wlan_ohne_verwaltung(tmp_path):
     einen dritten Menü-Motor (aktionsMenu): Umbenennen, Löschen, Sync, Import,
     Wiedergabe-Regeln und „Als Playlist speichern“ gehen nur am PC."""
     q = _pc()
-    for funktion, weg in (("plWerkzeuge", ("Umbenennen", "Löschen", "Sync einrichten",
+    for funktion, weg in (("plWerkzeuge", ("Umbenennen", "Löschen", "Entfernte Titel", "Sync einrichten",
                                            "Jetzt synchronisieren", "importieren")),
                           ("plWerkzeugeImPlayer", ("Umbenennen", "Sync einrichten", "importieren",
                                                    "Wiedergabe", "Als Playlist speichern"))):
@@ -404,7 +404,7 @@ def test_playlist_werkzeuge_im_wlan_ohne_verwaltung(tmp_path):
             teile.insert(-2, _js_funktion(q, "aktionsMenu"))
             teile.insert(-2, _js_funktion(q, "queueWerkzeugListe"))
             teile.insert(-2, "function entdeckerOeffnen(){} function plRename(){} function plDelete(){}"
-                             " function plSyncConfig(){} function plSyncNow(){} function plExport(){}"
+                             " function entfernteOeffnen(){} function plSyncConfig(){} function plSyncNow(){} function plExport(){}"
                              " function queueAlsPlaylist(){} function queueUmkehren(){} function queueDuplikate(){}"
                              " function queueLeeren(){} function mixeMenu(){} globalThis.getComputedStyle=()=>({});"
                              " document.querySelector=()=>null;")

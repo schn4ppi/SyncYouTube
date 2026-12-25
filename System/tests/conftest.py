@@ -329,6 +329,7 @@ from yt_dlp import cookies as _yt_dlp_cookies  # noqa: E402
 import cookie_kopie  # noqa: E402
 import filme  # noqa: E402
 import geo  # noqa: E402
+import heimnetz  # noqa: E402  (Import liest und schreibt nichts)
 import huelle  # noqa: E402  (Import startet nichts)
 import live_tv  # noqa: E402
 import profil_geraete  # noqa: E402
@@ -402,6 +403,29 @@ def _kein_echtes_startmenue(monkeypatch):
     if zugriffe:
         pytest.fail(f"Test griff auf echtes Startmenü zu ({len(zugriffe)}×, "
                     "auch im Hintergrundfaden)", pytrace=False)
+
+
+# 25.12.2026: Die vier Stellen, an denen heimnetz.py Windows berührt (Firewall
+# und Netzprofil lesen, Regel schreiben, Admin-Abfrage). Vorgabe 25.09.2026: Tests
+# fassen die echte Firewall nie an, auch nicht lesend.
+FIREWALL_SPERREN = ("_netzprofil", "_firewall_lesen", "_regel_schreiben", "_erhoeht_ausfuehren")
+
+
+@pytest.fixture(autouse=True)
+def _keine_echte_firewall(monkeypatch):
+    """Liefert die Liste der Zugriffe (ein Test, der den Alarm selbst prüft, leert sie)."""
+    zugriffe = []
+
+    def sperre(name):
+        def gesperrt(*_a, **_k):
+            zugriffe.append(name)
+            pytest.fail(f"Test griff auf die echte Firewall zu (heimnetz.{name})", pytrace=False)
+        return gesperrt
+    for name in FIREWALL_SPERREN:
+        monkeypatch.setattr(heimnetz, name, sperre(name))
+    yield zugriffe
+    if zugriffe:
+        pytest.fail(f"Test griff auf die echte Firewall zu ({', '.join(zugriffe)})", pytrace=False)
 
 
 def _film_sperre(name):

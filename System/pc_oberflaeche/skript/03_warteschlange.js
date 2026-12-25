@@ -340,9 +340,23 @@ async function fernToggle(){
   const an=!(daten&&daten.fernsteuerung&&daten.fernsteuerung.aktiv);
   await api('/api/config',{fernsteuerung:an});
   await laden(); fernInfoMalen();
-  if(an)alert('Fernsteuerung aktiviert.\n\nBitte die App EINMAL neu starten (Tray → Beenden → neu öffnen), '+
-    'damit sie im WLAN erreichbar wird. Danach steht hier im ⚙ der Code + der Handy-Link.\n\n'+
-    'Zugriff nur mit Code — Standard bleibt sonst dein PC allein.');
+  const f=daten&&daten.fernsteuerung;
+  if(an&&f&&f.aktiv&&!f.lauscht)frageModal('Die Fernsteuerung ist an. Damit dein Handy sie erreicht, muss SyncYouTube einmal neu starten.\n\n'+
+    'Laufende Downloads machen danach weiter, die Musik hält kurz an. Danach stehen hier im ⚙ der Code und der Handy-Link; Zugriff nur mit Code.',
+    '🔄 Jetzt neu starten', appNeustart);
+}
+/* Neustart auf Knopfdruck (25.12.2026): „Neustart nötig“ bekommt einen Knopf statt
+   einer Anleitung. Fertig ist er erst, wenn der NEUE Prozess antwortet (andere
+   Startnummer); die alte Seite lädt sich dann selbst neu. */
+async function appNeustart(){
+  let alt=null; try{alt=(await api('/api/neustart')).start;}catch(e){}
+  if(alt==null){toast('Neustart nicht möglich.'); return;}
+  toast('🔄 SyncYouTube startet neu…');
+  for(let i=0;i<60;i++){
+    await new Promise(r=>setTimeout(r,700));
+    try{const s=(await (await fetch('/api/status')).json()).start; if(s&&s!==alt){location.reload(); return;}}catch(e){}
+  }
+  toast('SyncYouTube antwortet noch nicht. Bitte einmal von Hand öffnen.');
 }
 function fernFenster(ev){
   // Build 134: zeigt Code + Handy-Link direkt an der Kopfleiste, ohne den
@@ -355,7 +369,8 @@ function fernFenster(ev){
   m.innerHTML='<div style="font-size:11.5px;color:var(--gedaempft);padding:2px 6px 7px">📱 Fernsteuerung läuft</div>'+
     '<div class="mzeile"><span>Code</span><b style="color:var(--akz2);letter-spacing:.08em">'+esc(f.code||'')+'</b></div>'+
     (f.url?'<div class="mzeile"><span>Am Handy öffnen</span><b style="font-size:11.5px">'+esc(f.url)+'</b></div>'
-          :'<div class="mzeile"><span style="font-size:11.5px">Handy-Link erscheint nach einem App-Neustart</span></div>')+
+          :'<div class="mzeile"><span style="font-size:11.5px">Handy-Link erst nach einem Neustart</span></div>'+
+           '<button class="mbtn" onclick="appNeustart()">🔄 Jetzt neu starten</button>')+
     '<div class="msep"></div>'+
     '<button class="mbtn" onclick="document.getElementById(\'fernfly\').remove();fernToggle()">Fernsteuerung ausschalten</button>';
   document.body.appendChild(m);
@@ -386,7 +401,7 @@ function fernInfoMalen(){
   if(info){
     if(f&&f.aktiv)info.innerHTML='Code: <b style="color:var(--akz2)">'+esc(f.code||'')+'</b>'+
       ' <button class="btn mini" onclick="fernCodeErneuern()" title="Neuen, längeren Code erzeugen — der bisherige gilt bis zu diesem Klick">🔄 Code erneuern</button>'+
-      (f.url?'<br>Handy-Link: <b>'+esc(f.url)+'</b> (im selben WLAN öffnen)':'<br>(nach App-Neustart erscheint hier der Handy-Link)');
+      (f.url?'<br>Handy-Link: <b>'+esc(f.url)+'</b> (im selben WLAN öffnen)':'<br>Neustart nötig, dann erscheint hier der Handy-Link. <button class="btn mini" onclick="appNeustart()">🔄 Jetzt neu starten</button>');
     else info.textContent='Aus — nur dein PC hat Zugriff (127.0.0.1).';
   }
 }

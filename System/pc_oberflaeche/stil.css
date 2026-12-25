@@ -602,6 +602,8 @@ html.light .legrow{color:#4a3f38}
 html.light .optrow{color:#4a3f38}html.light .optrow select{background:#fbf8f4;border-color:#d9cfc4;color:#2a2320}
 html.light .panel-menu{background:#fff;border-color:#d9cfc4;color:#7a6e64}
 html.light .panelmenu{background:#fff;border-color:#e6ddd3;box-shadow:0 8px 26px rgba(120,90,60,.2)}
+/* Ein Knopf im Menü, der etwas auslöst, sieht auch dort wie ein Knopf aus. */
+.panelmenu .handeln{border:1px solid var(--akz);color:var(--akz2);text-align:center}
 html.light .panelmenu button{color:#4a3f38}html.light .panelmenu button:hover{background:#f3e7d6;color:#8a5a1e}
 .panel-body{flex:1;overflow:auto;padding:14px 16px;container-type:inline-size}
 /* Loch-Fix (Build 84): die Bibliotheks-Werkzeugleiste ist sticky top:0 — mit

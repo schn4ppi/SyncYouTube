@@ -298,16 +298,20 @@ async function geraeteDialog(){
 }
 async function geraeteMalen(){
   const body=document.getElementById('gerdlg-body'); if(!body)return;
-  let d={items:[],url:'',wlan:false};
+  let d={items:[],url:'',wlan:false,lauscht:false};
   try{d=await (await fetch('/api/geraete')).json();}catch(e){}
   let profile=[];
   try{profile=((await (await fetch('/api/profile')).json())||{}).items||[];}catch(e){}
   const optionen=profile.map(p=>`<option value="${esc(p.id)}">${esc(p.emoji)} ${esc(p.name)}</option>`).join('');
   const wartend=d.items.filter(g=>!g.verifiziert), fest=d.items.filter(g=>g.verifiziert);
+  // Der QR-Code erscheint erst, wenn der Server wirklich im WLAN lauscht (Entscheid 25.09.2026).
   body.innerHTML=
-    (d.wlan
+    (d.wlan&&!d.lauscht
+      ?`<div style="font-size:13px;color:#c9803f;padding:4px 2px">Neustart nötig: SyncYouTube ist im Heimnetz noch nicht erreichbar. `+
+       `Danach erscheint hier der QR-Code.</div><div style="text-align:center;padding:4px"><button class="btn mini handeln" onclick="appNeustart()">🔄 Jetzt neu starten</button></div>`
+    :d.wlan
       ?`<div style="text-align:center"><img src="/api/geraet_qr" style="width:170px;height:170px;border-radius:8px;background:#fff;padding:6px"><br>`+
-       `<span style="font-size:12px;color:var(--gedaempft)">Mit dem Gerät abfotografieren oder öffnen:<br><b>${esc(d.url)}</b></span></div>`
+       `<span style="font-size:12px;color:var(--gedaempft)">Mit dem Gerät abfotografieren oder öffnen:<br><b>${esc(d.url)}</b></span></div><div id="heimnetz"></div>`
       :`<div style="font-size:13px;color:#c9803f;padding:4px 2px">⚠ Die Fernsteuerung ist AUS — kein Gerät erreicht den Server. `+
        `Erst oben unter „📱 Fernsteuerung" einschalten, dann koppeln.</div>`)+
     (wartend.length?'<div class="sm-titel" style="margin-top:8px">Wartet auf Freigabe</div>'+wartend.map(g=>
@@ -318,8 +322,41 @@ async function geraeteMalen(){
       const p=profile.find(x=>x.id===g.profil)||{emoji:'👤',name:g.profil};
       return `<div class="optrow"><span>${esc(g.name)} · ${esc(p.emoji)} ${esc(p.name)}</span>`+
       `<button class="btn mini" data-arg="${esc(g.id)}" onclick="geraetTrennen(this.dataset.arg)">🗑 Trennen</button></div>`;}).join(''):'')+
-    (!wartend.length&&!fest.length&&d.wlan?'<div style="font-size:13px;color:var(--gedaempft);padding:6px 2px">Noch kein Gerät angemeldet — sobald eines die Adresse öffnet, erscheint es hier mit seinem Code.</div>':'');
+    (!wartend.length&&!fest.length&&d.lauscht?'<div style="font-size:13px;color:var(--gedaempft);padding:6px 2px">Noch kein Gerät angemeldet — sobald eines die Adresse öffnet, erscheint es hier mit seinem Code.</div>':'');
+  if(d.lauscht)heimnetzPruefen();
   if(wartend.length)setTimeout(geraeteMalen,4000);     // frisch halten, solange gewartet wird
+}
+/* „Im Heimnetz freigeben…“ (Entscheid 25.09.2026): Der Hinweis erscheint nur, wenn es
+   klemmt, der Knopf nur, wo er hilft. Die Regel legt Windows erst nach dem „Ja“ in
+   seiner Admin-Abfrage an; ein öffentliches Netz wird nie geöffnet. */
+function heimnetzHinweis(l){
+  const grund={
+    gesperrt:'Dein Handy kommt vermutlich nicht durch: Die Windows-Firewall lässt SyncYouTube im Heimnetz nicht zu.',
+    sperrregel:'Dein Handy kommt vermutlich nicht durch: In der Windows-Firewall steht eine Sperr-Regel „'+esc(l.regel||'')+'“. '+
+      'SyncYouTube ändert keine fremden Regeln; du findest sie in der „Windows Defender Firewall mit erweiterter Sicherheit“ unter „Eingehende Regeln“.',
+    alles_zu:'Dein Handy kommt vermutlich nicht durch: Die Windows-Firewall blockiert gerade alle eingehenden Verbindungen, auch zugelassene.',
+    oeffentlich:'Windows stuft dieses Netz als öffentlich ein, bitte auf Privat stellen, wenn es dein eigenes ist. '+
+      '<a href="ms-settings:network-status" style="color:var(--akz2)">Windows-Einstellung öffnen</a>',
+    firmennetz:'Dein Handy kommt vermutlich nicht durch: Windows führt dieses Netz als Firmennetz, die Freigabe legt dort die Verwaltung an.',
+  }[l.zustand];
+  if(!grund)return '';
+  return '<div style="font-size:12.5px;color:#c9803f;padding:8px 2px 2px">'+grund+'</div>'+
+    (l.zustand==='gesperrt'?'<div style="text-align:center;padding:6px"><button class="btn mini handeln" '+
+      'title="Windows fragt nach Adminrechten. Erlaubt wird nur SyncYouTube, nur in privaten Netzen." '+
+      'onclick="heimnetzFreigeben(this)">Im Heimnetz freigeben…</button></div>':'');
+}
+async function heimnetzPruefen(){
+  let l={}; try{l=await (await fetch('/api/heimnetz')).json();}catch(e){}
+  const b=document.getElementById('heimnetz'); if(b)b.innerHTML=heimnetzHinweis(l);
+}
+async function heimnetzFreigeben(btn){
+  btn.disabled=true; btn.textContent='Windows fragt nach…';
+  let l={ergebnis:'fehler',zustand:'gesperrt'}; try{l=await api('/api/heimnetz_freigeben');}catch(e){}
+  const b=document.getElementById('heimnetz'); if(b)b.innerHTML=heimnetzHinweis(l);
+  toast(l.ergebnis==='abgelehnt'?'Nicht freigegeben, es bleibt alles, wie es war.'
+    :l.ergebnis!=='ok'?'Die Freigabe hat nicht geklappt.'
+    :l.zustand==='frei'?'Freigegeben. Klappt es am Handy trotzdem nicht, liegt es meist am Gäste-WLAN oder an einer anderen Sicherheitssoftware.'
+    :'Die Regel ist angelegt, Windows blockiert aber weiter.');
 }
 async function geraetFreigeben(id){
   const sel=document.getElementById('gpr-'+id);

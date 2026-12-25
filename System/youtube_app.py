@@ -45,6 +45,7 @@ import abrufweg             # Ausweich-Leiter bei 403 + Einstellung „Abrufweg�
 import cookie_kopie         # Firefox-Cookies samt WAL für yt-dlp (Lehre aus ein anderes Projekt, 24.09.2026)
 import json_ablage as ablage       # gemeinsamer Kern: atomares Schreiben mit Wiederholung (F5)
 import geo
+import heimnetz             # kommt das Handy durch die Windows-Firewall? (25.12.2026)
 import lautheit             # Lautstärke angleichen: messen, merken, Faktor (12.12.2026)
 import lautheitskopien      # ausgeglichene Kopien für iPhone und iPad (25.12.2026)
 import links                # reine Link-Deutung (Gesamtprüfung Y2); die App ruft links.X
@@ -3002,15 +3003,39 @@ def remote_befehl(daten):
     return {"ok": True, "n": _remote["n"]}
 
 
+# Adresse, an der der Server wirklich lauscht (setzt main). Die Einstellung allein
+# sagt es nicht: Eingeschaltet wird sofort, im WLAN lauscht erst der nächste Start.
+_lauscht_an = "127.0.0.1"
+_START_NR = time.time_ns()                            # woran die Seite den neuen Prozess erkennt
+
+
+def _lauscht_im_wlan():
+    return bool(CFG.get("fernsteuerung")) and _lauscht_an == "0.0.0.0"
+
+
 def fernsteuerung_info():
-    """Status-Häppchen fürs UI: an/aus, Code, Handy-Link (nur wenn aktiv)."""
-    aktiv = bool(CFG.get("fernsteuerung"))
+    """Status-Häppchen fürs UI: an/aus, Code, Handy-Link (erst, wenn er erreichbar ist)."""
     port = int(CFG.get("port", 8776))
+    lauscht = _lauscht_im_wlan()
     return {
-        "aktiv": aktiv,
+        "aktiv": bool(CFG.get("fernsteuerung")),
+        "lauscht": lauscht,
         "code": CFG.get("fernsteuerung_code") or "",
-        "url": (f"http://{_lan_ip()}:{port}/m" if aktiv else ""),
+        "url": (f"http://{_lan_ip()}:{port}/m" if lauscht else ""),
     }
+
+
+def heimnetz_lage():
+    """Kommt das Handy durch? Nur gefragt, wenn der Server im WLAN lauscht."""
+    if TESTMODUS or not _lauscht_im_wlan():
+        return {"zustand": "unbekannt", "regel": ""}
+    return heimnetz.lage(_lan_ip(), int(CFG.get("port", 8776)))
+
+
+def heimnetz_freigeben():
+    """Knopf am QR-Code: Admin-Abfrage zeigen, danach die Lage neu lesen."""
+    ergebnis = "fehler" if TESTMODUS else heimnetz.freigeben(int(CFG.get("port", 8776)))
+    return {"ergebnis": ergebnis, **heimnetz_lage()}
 
 
 # ---- VLC-Motor (Spec Punkt 5, Etappe B Stufe 1): VLC als Ausgabegerät ------
@@ -7013,6 +7038,19 @@ def _code_leerlauf():
     return (time.time() - _letzter_stream) > STREAM_RUHE
 
 
+def neustart_anstossen():
+    """Knopf „Jetzt neu starten“. Das zweite Browserfenster bleibt aus: Die Seite,
+    die den Knopf trägt, lädt sich selbst neu."""
+    global _neustart_geplant
+    with _neustart_lock:
+        if _neustart_geplant:
+            return
+        _neustart_geplant = True
+    if "--no-browser" not in sys.argv:
+        sys.argv.append("--no-browser")
+    threading.Timer(0.3, _selbst_neustart).start()    # Antwort erst rausgeben lassen
+
+
 def _selbst_neustart():
     """Den eigenen Prozess durch eine frische Kopie ersetzen. Zustand (Config,
     Warteschlange, DB) liegt auf der Platte; der Port wird frei und gleich wieder
@@ -7021,7 +7059,7 @@ def _selbst_neustart():
         Q.speichern()
     except Exception:                                # noqa: BLE001
         pass
-    _sag("Code aktualisiert — Selbst-Neustart, der Zustand bleibt erhalten.")
+    _sag("Selbst-Neustart, der Zustand bleibt erhalten.")
     try:
         if getattr(sys, "frozen", False):
             neustart.neu_starten([sys.executable] + sys.argv[1:])
@@ -7577,6 +7615,9 @@ NUR_PC = {
     ("POST", "/api/addon_nachschub"): "Browser-Erweiterung am PC",
     ("GET", "/api/geraete"): "Geräte verwalten (profile.json)",
     ("GET", "/api/geraet_qr"): "Geräte verwalten (profile.json)",
+    ("GET", "/api/heimnetz"): "liest die Firewall-Regeln dieses PCs",
+    ("POST", "/api/heimnetz_freigeben"): "zeigt am PC die Admin-Abfrage und legt eine Firewall-Regel an",
+    ("POST", "/api/neustart"): "startet das Programm neu",
     ("POST", "/api/geraet_bestaetigen"): "Gerät freigeben schreibt profile.json",
     ("POST", "/api/geraet_entfernen"): "Gerät trennen schreibt profile.json",
     ("POST", "/api/profil_anlegen"): "legt ein Profil an (profile.json)",
@@ -7634,6 +7675,7 @@ ROUTEN = {
     ("GET", "/api/geraet_status"): "_get_geraet_status",
     ("GET", "/api/geraete"): "_get_geraete",
     ("GET", "/api/geraet_qr"): "_get_geraet_qr",
+    ("GET", "/api/heimnetz"): "_get_heimnetz",
     ("GET", "/api/filme/snippet"): "_get_filme_snippet",
     ("GET", "/api/live"): "_get_live",
     ("GET", "/api/filme/wuenschen"): "_get_filme_wuenschen",
@@ -7663,6 +7705,8 @@ ROUTEN = {
     ("POST", "/api/wiedergabe"): "_post_wiedergabe",
     ("POST", "/api/addon_nachschub"): "_post_addon_nachschub",
     ("POST", "/api/beenden"): "_post_beenden",
+    ("POST", "/api/neustart"): "_post_neustart",
+    ("POST", "/api/heimnetz_freigeben"): "_post_heimnetz_freigeben",
     ("POST", "/api/add"): "_post_add",
     ("POST", "/api/action"): "_post_action",
     ("POST", "/api/config"): "_post_config",
@@ -8017,7 +8061,7 @@ class Handler(BaseHTTPRequestHandler):
                                  "remote": _remote, "fernsteuerung": fernsteuerung_info(),
                                  "addon_nachschub": _addon_nachschub,
                                  "autotag": _autotag, "addon_xpi": bool(_addon_xpi_pfad()),
-                                 "ui_stand": ui_stand, "jetzt": time.time(),
+                                 "ui_stand": ui_stand, "jetzt": time.time(), "start": _START_NR,
                                  "sperre_rest": round(youtube_gesperrt())})
         else:
             # „wiedergabe“ (Untertitel-Größe, Tempo je Titel) seit 25.09.2026:
@@ -8150,10 +8194,13 @@ class Handler(BaseHTTPRequestHandler):
         # NUR PC: Geräte-Übersicht (NUR_PC)
         _antwort(self, 200, {"items": profil_geraete.geraete_liste(),
                              "url": f"http://{_lan_ip()}:{int(CFG.get('port', 8776))}/koppeln",
-                             "wlan": bool(CFG.get("fernsteuerung"))})
+                             "wlan": bool(CFG.get("fernsteuerung")),
+                             "lauscht": _lauscht_im_wlan()})
 
     def _get_geraet_qr(self):
-        # NUR PC: QR zum Abfotografieren (NUR_PC)
+        # NUR PC: QR zum Abfotografieren (NUR_PC), erst wenn die Adresse auch antwortet
+        if not _lauscht_im_wlan():
+            return _antwort(self, 409, {"fehler": "SyncYouTube lauscht noch nicht im Heimnetz"})
         try:
             import io
             import qrcode
@@ -8163,6 +8210,10 @@ class Handler(BaseHTTPRequestHandler):
             _antwort(self, 200, b.getvalue(), "image/png")
         except Exception as e:                   # noqa: BLE001 — Link steht daneben
             _antwort(self, 500, {"fehler": f"QR: {e}"})
+
+    def _get_heimnetz(self):
+        # NUR PC: lässt die Windows-Firewall das Handy durch? (nur lesend)
+        _antwort(self, 200, heimnetz_lage())
 
     def _get_filme_snippet(self):
         # Hover-Szene (6 s, stumm)
@@ -8518,6 +8569,17 @@ class Handler(BaseHTTPRequestHandler):
         Q.speichern()
         threading.Thread(target=self.server.shutdown, daemon=True).start()
         return _antwort(self, 200, {"ok": True})
+
+    def _post_neustart(self, daten):
+        # Knopf „Jetzt neu starten“ (NUR_PC). „start“ ist die Nummer DIESES
+        # Prozesses: Die Seite wartet, bis der Status eine andere nennt.
+        neustart_anstossen()
+        return _antwort(self, 200, {"ok": True, "start": _START_NR})
+
+    def _post_heimnetz_freigeben(self, daten):
+        # Knopf „Im Heimnetz freigeben…“ (NUR_PC): Windows fragt nach Adminrechten,
+        # die Antwort kommt erst nach dem Klick dort.
+        return _antwort(self, 200, heimnetz_freigeben())
 
     def _post_add(self, daten):
         self._add(daten)
@@ -9250,6 +9312,7 @@ def main():
         if "--no-browser" not in sys.argv:
             webbrowser.open(url)
         return
+    globals()["_lauscht_an"] = host                   # erst jetzt stimmt es wirklich
     # Erst hier, hinter dem Einzel-Instanz-Riegel: eine zweite Instanz, die sich
     # gleich wieder beendet, darf die config.json des laufenden Programms nicht
     # anfassen (Regel: geteilter Zustand, zwei Fragen).

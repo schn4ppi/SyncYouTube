@@ -87,7 +87,11 @@ tägliche Update-Check gegen dieses GitHub-Repo, standardmäßig an und abschalt
   „Titel gleich laut“ gilt auch dort, am iPhone und iPad genauso wie auf Android. Spielt ein
   Titel am iPhone oder iPad zum ersten Mal, kann er noch so laut sein wie aufgenommen; ab dem
   nächsten Mal passt er, und der jeweils nächste Titel der Liste wird schon vorher vorbereitet.
-  Der Schalter wirkt am iPhone und iPad ab dem nächsten Titel
+  Der Schalter wirkt am iPhone und iPad ab dem nächsten Titel.
+  Der QR-Code zum Koppeln erscheint erst, wenn das Programm im Heimnetz wirklich erreichbar ist
+  (nach dem Einschalten einmal „🔄 Jetzt neu starten“). Hält die Windows-Firewall das Handy ab,
+  steht dort **„Im Heimnetz freigeben…“**: Windows fragt nach Adminrechten, erlaubt wird nur
+  SyncYouTube, nur in privaten Netzen und nur für Geräte im eigenen Netz
 - 🎬 **Filme und Serien aus dem eigenen Jellyfin** im Fernsehmodus: Katalog, Abspielen,
   gemerkte Stelle, Wünsche über Jellyseerr. Jedes Profil verbindet **sein eigenes Konto**
   („Eigenes Konto verbinden“); die Anmeldung liegt nur im Windows-Schlüsselbund dieses
