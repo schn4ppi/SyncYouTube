@@ -2437,14 +2437,13 @@ def test_neustart_wartet_bei_last(monkeypatch):
 
 
 def test_selbstneustart_baut_das_richtige_kommando(monkeypatch):
-    # Als Skript: python + Skript + Argumente. Der Prozess wird ersetzt (execv).
+    # Als Skript: python + Skript + Argumente. Der Prozess wird ersetzt (neustart.py).
     ruf = {}
-    monkeypatch.setattr(os, "execv", lambda p, a: ruf.update(pfad=p, argv=list(a)))
+    monkeypatch.setattr(app.neustart, "neu_starten", lambda a: ruf.update(argv=list(a)))
     monkeypatch.setattr(app.Q, "speichern", lambda: None)
     monkeypatch.setattr(app.sys, "argv", ["youtube_app.py", "--no-browser"])
     monkeypatch.setattr(app.sys, "frozen", False, raising=False)
     app._selbst_neustart()
-    assert ruf["pfad"] == app.sys.executable
     assert ruf["argv"] == [app.sys.executable, "youtube_app.py", "--no-browser"]
 
 

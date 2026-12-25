@@ -21,6 +21,8 @@ damit die Entscheidungslogik in Tests ohne Netz läuft.
 import json
 import os
 
+import neustart
+
 # öffentliches Repo der App. NUR von hier wird aktualisiert.
 REPO = "schn4ppi/SyncYouTube"
 RELEASE_API = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -440,12 +442,10 @@ def apply_exe_update(new_exe, running_exe, restart=True):
         os.rename(old, running_exe)                  # Rollback
         raise
     if restart:
-        import subprocess
         import sys
         # Mit den Startargumenten (F24), wie der Selbst-Neustart: sonst bekam,
         # wer die exe mit --no-browser/--no-tray betreibt, danach Browser und Tray.
-        subprocess.Popen([running_exe] + sys.argv[1:], close_fds=True)
-        os._exit(0)                                  # nichts darf den Neustart festhalten
+        neustart.neu_starten([running_exe] + sys.argv[1:])
 
 
 def cleanup_old_exe(running_exe=None):

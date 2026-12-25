@@ -50,7 +50,7 @@ def _einrichten(pfad, monkeypatch):
 
 
 def _neustart():
-    """Was der Selbst-Neustart (os.execv) vergisst: alle Prozess-Merker."""
+    """Was der Selbst-Neustart vergisst: alle Prozess-Merker."""
     filme._sitzung.clear()
     filme._fehlversuch_ts = 0.0
     filme._anmelde_sperre_ts = 0.0

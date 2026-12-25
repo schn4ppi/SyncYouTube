@@ -477,12 +477,13 @@ def test_exe_startet_ueber_kleine_startdatei(monkeypatch):
     # So groß wird der Block in der exe (PyInstaller packt den marshal-Code).
     groesse = len(marshal.dumps(compile(quelle, pfad, "exec")))
     assert groesse < AVIRA_GRENZE // 8, groesse
-    # Die Startdatei tut nichts als youtube_app laden und main() rufen.
+    # Die Startdatei prüft den Entpackordner, BEVOR sie das Programm lädt, und
+    # tut sonst nichts als main() rufen.
     baum = ast.parse(quelle)
     befehle = [k for k in baum.body if not (isinstance(k, ast.Expr)
                                             and isinstance(k.value, ast.Constant))]
     assert ast.unparse(ast.Module(body=befehle, type_ignores=[])) == \
-        "import youtube_app\nyoutube_app.main()"
+        "import neustart\nneustart.eigener_entpackordner()\nimport youtube_app\nyoutube_app.main()"
 
 
 def test_startdatei_kommt_nicht_ins_quellstart_paket():

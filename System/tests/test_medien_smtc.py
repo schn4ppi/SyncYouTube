@@ -918,8 +918,8 @@ def test_vlc_ereignis_wartet_nie_auf_die_sperre(vlc_attrappe, bruecke, winrt_att
 
 
 def test_neustart_wartet_solange_vlc_spielt(monkeypatch, vlc_attrappe):
-    # Der Selbst-Neustart bei neuem Code ersetzt den Prozess per os.execv —
-    # samt libvlc und Windows-Sitzung. Beim Browser-Stream wartet er über
+    # Der Selbst-Neustart bei neuem Code ersetzt den Prozess samt
+    # libvlc und Windows-Sitzung. Beim Browser-Stream wartet er über
     # _letzter_stream; spielt der VLC-Motor, muss er genauso warten, auch
     # ohne offene Seite (dann setzt niemand _letzter_stream).
     monkeypatch.setattr(app, "_smtc", None)

@@ -50,6 +50,7 @@ import lautheitskopien      # ausgeglichene Kopien für iPhone und iPad (25.12.2
 import links                # reine Link-Deutung (Gesamtprüfung Y2); die App ruft links.X
 import medien_smtc          # Windows-Medienanmeldung des VLC-Motors (pywinrt erst bei Bedarf)
 import musik_einstufung     # Musik-Einstufung und Titel-Helfer (Gesamtprüfung Y3); die App ruft musik_einstufung.X
+import neustart             # frisch starten, auch als exe (25.12.2026)
 import titel_gedaechtnis    # Erinnerung an gelöschte und entfernte Titel (JN58, 25.12.2026)
 import update
 import windows_kennung      # App-Kennung JBK.SyncYouTube + Startmenü-Eintrag (24.09.2026)
@@ -6860,7 +6861,7 @@ def _fehler_aufraeumen():
 # Felder, Routen) griffen erst nach einem manuellen Neustart.
 # Lösung: Die App merkt sich beim Start die mtime-Signatur ihrer Backend-
 # Quelldateien. Ist der Code auf der Platte neuer, ersetzt sie ihren eigenen
-# Prozess (os.execv) — Zustand liegt auf der Platte, Port wird frei. Ausgelöst
+# Prozess (neustart.py) — Zustand liegt auf der Platte, Port wird frei. Ausgelöst
 # in der BESTEHENDEN 5-s-Schleife (kein neuer Timer, Last-Budget), nur bei Ruhe
 # (kein Download/Stream) und erst, wenn der Code ein paar Sekunden stabil ist.
 # medien_session.py (23.09.2026): der gemeinsame Media-Session-Baustein beider
@@ -7014,8 +7015,8 @@ def _code_leerlauf():
 
 def _selbst_neustart():
     """Den eigenen Prozess durch eine frische Kopie ersetzen. Zustand (Config,
-    Warteschlange, DB) liegt auf der Platte; der Port wird durch execv frei und
-    sofort wieder belegt. Als exe: die exe neu; als Skript: python + Skript."""
+    Warteschlange, DB) liegt auf der Platte; der Port wird frei und gleich wieder
+    belegt (neustart.py). Als exe: die exe neu; als Skript: python + Skript."""
     try:
         Q.speichern()
     except Exception:                                # noqa: BLE001
@@ -7023,9 +7024,9 @@ def _selbst_neustart():
     _sag("Code aktualisiert — Selbst-Neustart, der Zustand bleibt erhalten.")
     try:
         if getattr(sys, "frozen", False):
-            os.execv(sys.executable, [sys.executable] + sys.argv[1:])
+            neustart.neu_starten([sys.executable] + sys.argv[1:])
         else:
-            os.execv(sys.executable, [sys.executable] + sys.argv)
+            neustart.neu_starten([sys.executable] + sys.argv)
     except OSError as e:
         globals()["_neustart_geplant"] = False
         _sag(f"Selbst-Neustart nicht möglich: {e}", logging.WARNING)

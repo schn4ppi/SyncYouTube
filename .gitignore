@@ -40,6 +40,8 @@
 !System/profil_geraete.py
 !System/live_tv.py
 !System/update.py
+# 25.12.2026: frisch starten; die exe entpackt sich dabei immer neu.
+!System/neustart.py
 !System/oberflaeche.py
 !System/handy.py
 # 23.09.2026: Medientasten — gemeinsamer Media-Session-Baustein (PC + Handy)

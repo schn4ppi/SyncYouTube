@@ -31,6 +31,7 @@ MODUL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if MODUL_DIR not in sys.path:
     sys.path.insert(0, MODUL_DIR)
 
+import neustart  # noqa: E402
 import update  # noqa: E402
 
 TRUST_E_NOSIGNATURE = 0x800B0100
@@ -328,13 +329,15 @@ def test_neustart_nach_dem_tausch_behaelt_die_startargumente(tmp_path, monkeypat
     neu = tmp_path / "SyncYouTube_neu.exe"
     neu.write_bytes(b"MZ neu")
     gestartet = []
-    monkeypatch.setattr(subprocess, "Popen", lambda befehl, **kw: gestartet.append(list(befehl)))
+    monkeypatch.setattr(subprocess, "Popen", lambda befehl, **kw: gestartet.append(
+        (list(befehl), kw["env"].get("PYINSTALLER_RESET_ENVIRONMENT"))))
 
     def ende(code):
         raise _Ende(code)
-    monkeypatch.setattr(update.os, "_exit", ende)
+    monkeypatch.setattr(neustart.os, "_exit", ende)
     monkeypatch.setattr(sys, "argv", [str(laufend), "--no-browser", "--no-tray"])
     with pytest.raises(_Ende):
         update.apply_exe_update(str(neu), str(laufend))
-    assert gestartet == [[str(laufend), "--no-browser", "--no-tray"]], gestartet
+    assert gestartet == [([str(laufend), "--no-browser", "--no-tray"], "1")], \
+        "mit den Argumenten und in einem eigenen Entpackordner"
     assert laufend.read_bytes() == b"MZ neu"
