@@ -1037,6 +1037,7 @@ function plWerkzeuge(ev){
   if(versteckt('.plbar .btn[onclick*="mixeMenu"]'))extra.push(['🎛 Mixer…', mixeMenu]);
   aktionsMenu(ev,extra.concat([
   ['📻 Neues entdecken', entdeckerOeffnen],
+  nurPc(['🕘 Entfernte Titel', entfernteOeffnen]),
   nurPc(['✎ Umbenennen', plRename]),
   nurPc(['🗑 Löschen', plDelete]),
   nurPc(['⇄ Sync einrichten…', plSyncConfig]),
@@ -1082,7 +1083,10 @@ async function entdeckerLaden(){
   let d=null;
   try{const r=await fetch('/api/entdecken?pl='+encodeURIComponent(fly.dataset.pl)+'&seeds=3&je=25'); d=await r.json();}catch(e){}
   if(!d||!d.ok){box.innerHTML='<div class="leer">'+esc((d&&d.fehler)||'Entdecken fehlgeschlagen — später erneut.')+'</div>'; return;}
-  if(!d.funde.length){box.innerHTML='<div class="leer">Nichts Neues gefunden — 🔄 würfelt andere Radio-Startpunkte.</div>'; return;}
+  // JN58: Was einmal gelöscht wurde, kommt nicht wieder — das Fenster sagt es, die Zahl führt zum Verlauf.
+  const weg=d.ausgeblendet?' <a href="#" class="nur-pc" style="color:var(--akz2)" onclick="entfernteOeffnen();return false">'+
+    d.ausgeblendet+' früher gelöschte ausgeblendet</a>':'';
+  if(!d.funde.length){box.innerHTML='<div class="leer">Nichts Neues gefunden — 🔄 würfelt andere Radio-Startpunkte.'+weg+'</div>'; return;}
   const q=document.getElementById('cmd-qual').value;
   const quelleText=d.quelle==='bibliothek'?' (Radio-Start gemischt: Meistgehört + neu Hinzugefügt + Zufall, je Künstler einer)':'';
   const zeilen=d.funde.map(f=>
@@ -1093,12 +1097,50 @@ async function entdeckerLaden(){
     '<button class="ib" title="Auf YouTube anhören" data-vid="'+esc(f.id)+'" onclick="window.open(\'https://www.youtube.com/watch?v=\'+this.dataset.vid,\'_blank\',\'noreferrer\')">▶</button>'+
     '<button class="ib" title="In die Warteschlange laden" data-vid="'+esc(f.id)+'" onclick="entdeckerHolen(this,this.dataset.vid)">⬇</button>'+
     '</div>').join('');
-  box.innerHTML='<div class="abo-staffel" title="'+esc(quelleText.trim())+'">'+d.funde.length+' neue Titel aus '+d.seeds+' Radios — nichts davon ist in deiner Bibliothek.'+
+  box.innerHTML='<div class="abo-staffel" title="'+esc(quelleText.trim())+'">'+d.funde.length+' neue Titel aus '+d.seeds+' Radios — nichts davon ist in deiner Bibliothek.'+weg+
     '<span class="spacer"></span>'+
     '<button class="btn mini" onclick="entdeckerDurchhoeren()" title="Alle Funde als temporäre YouTube-Playlist öffnen und am Stück durchhören (max. 50)">▶ Auf YouTube durchhören</button>'+
     '<button class="btn mini" onclick="entdeckerAlle()" title="Alle Funde laden — sie sammeln sich in der Playlist „✨ Entdeckt (Datum)"">⬇ Alle ('+d.funde.length+')</button></div>'+
     '<div class="abo-fliste">'+zeilen+'</div>';
   fly.dataset.qual=q;
+}
+/* ---- 🕘 Entfernte Titel (JN58, 25.12.2026): „in der Historie soll erkennbar sein,
+   dass wir diese Datei mal hatten“. Gelöschtes schlägt „Neues entdecken“ nicht
+   wieder vor; zurück holt man einen Titel, indem man ihn neu lädt. Dasselbe
+   Fenster wie beim Entdecken (eins ersetzt das andere). ---- */
+async function entfernteOeffnen(){
+  entdeckerZu();
+  const fly=document.createElement('div');
+  fly.className='abo-flyout'; fly.id='ent-flyout'; fly.tabIndex=-1;
+  fly.innerHTML='<div class="abo-fly-titel">🕘 Entfernte Titel<span class="spacer"></span>'+
+    '<button class="ib" title="Schließen (Esc)" onclick="entdeckerZu()">✕</button></div>'+
+    '<div id="ent-inhalt" class="abo-folgen"><div class="leer">Lade…</div></div>';
+  document.body.appendChild(fly); nachVorn(fly);
+  aboFlyoutPositionieren(fly,null);
+  fly.addEventListener('keydown',e=>{if(e.key==='Escape'){entdeckerZu(); e.stopPropagation();}});
+  setTimeout(()=>document.addEventListener('pointerdown',entdeckerAussen,true),0);
+  fly.focus();
+  let d=null; try{d=await (await fetch('/api/entfernte_titel')).json();}catch(e){}
+  const box=document.getElementById('ent-inhalt'); if(!box||!fly.isConnected)return;
+  const z=(d&&d.items)||[];
+  box.innerHTML=!d?'<div class="leer">Der Verlauf ließ sich nicht laden.</div>'
+    :z.length?'<div class="abo-staffel">Gelöschte Titel schlägt „Neues entdecken“ nicht wieder vor.</div>'+
+      '<div class="abo-fliste">'+z.map(entfernteZeile).join('')+'</div>'
+    :'<div class="leer">Noch nichts gelöscht oder aus einer Playlist genommen.</div>';
+}
+function entfernteZeile(z){
+  const wie=(z.grund==='playlist'?'aus „'+(z.playlist||'Playlist')+'“':'gelöscht')+
+    ' · '+new Date((z.ts||0)*1000).toLocaleDateString('de-DE');
+  return '<div class="abo-f"'+(z.datei?' title="'+esc(z.datei)+'"':'')+'>'+
+    '<span class="abo-ft">'+esc(z.titel||z.datei||z.id)+(z.kanal?' <span style="opacity:.55">· '+esc(z.kanal)+'</span>':'')+'</span>'+
+    '<span class="abo-fd">'+esc(wie)+(z.grund!=='playlist'&&z.da?' · wieder da':'')+'</span>'+
+    (z.holbar?'<button class="ib" title="Neu laden" data-vid="'+esc(z.id)+'" onclick="entfernteHolen(this,this.dataset.vid)">⬇</button>':'')+
+    '</div>';
+}
+async function entfernteHolen(btn,vid){
+  await api('/api/add',{urls:'https://www.youtube.com/watch?v='+vid,qualitaet:(document.getElementById('cmd-qual')||{}).value||'beste'});
+  if(btn){btn.textContent='✓'; btn.disabled=true;}
+  laden();
 }
 function entdeckerPlName(){
   const d=new Date();

@@ -66,6 +66,8 @@ tägliche Update-Check gegen dieses GitHub-Repo, standardmäßig an und abschalt
 - Rechtsklick-Kontextmenüs wie im Explorer, Mehrfachauswahl (Strg/Shift), mehrere Titel auf
   einmal löschen — immer in den Papierkorb (die Rückfrage nennt, wohin; der Platz wird vorher
   geprüft, keine Datei geht still verloren)
+- **🕘 Entfernte Titel** (im Menü der Playlist): zeigt, was du gelöscht oder aus einer Playlist
+  genommen hast, und lädt es auf Klick neu. „Neues entdecken“ schlägt Gelöschtes nicht wieder vor
 - Die spielende Kachel zeigt Pause; importierte Dateien bringen Dauer, Kanal und Cover aus
   ihren eigenen Metadaten mit
 

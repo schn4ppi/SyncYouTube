@@ -50,6 +50,7 @@ import lautheitskopien      # ausgeglichene Kopien für iPhone und iPad (25.12.2
 import links                # reine Link-Deutung (Gesamtprüfung Y2); die App ruft links.X
 import medien_smtc          # Windows-Medienanmeldung des VLC-Motors (pywinrt erst bei Bedarf)
 import musik_einstufung     # Musik-Einstufung und Titel-Helfer (Gesamtprüfung Y3); die App ruft musik_einstufung.X
+import titel_gedaechtnis    # Erinnerung an gelöschte und entfernte Titel (JN58, 25.12.2026)
 import update
 import windows_kennung      # App-Kennung JBK.SyncYouTube + Startmenü-Eintrag (24.09.2026)
 # Verweise für Aufrufer von außen (Tests, Werkzeuge): app.X bleibt erreichbar.
@@ -140,6 +141,7 @@ CONFIG_PFAD = os.path.join(DATEN_DIR, "config.json")
 QUEUE_PFAD = os.path.join(DATEN_DIR, "warteschlange.json")
 GELADEN_PFAD = os.path.join(DATEN_DIR, "geladen_log.json")  # „Datenbank" fertiger Downloads
 PLAYLIST_PFAD = os.path.join(DATEN_DIR, "playlists.json")
+ENTFERNT_PFAD = os.path.join(DATEN_DIR, "entfernte_titel.json")   # Erinnerung an gelöschte/entfernte Titel
 LAUTHEIT_PFAD = os.path.join(DATEN_DIR, "lautheit.json")   # gemessene Lautheit je Datei
 LAUTHEITSKOPIEN_DIR = os.path.join(DATEN_DIR, "lautheitskopien")   # Zwischenspeicher, jederzeit entbehrlich
 STATUS_PFAD = os.path.join(DATEN_DIR, "yt_status.json")   # fürs Dashboard (read-only Konsument)
@@ -4296,6 +4298,33 @@ if not isinstance(_playlists, list):
     _playlists = []
 
 
+_entfernt = _json_laden(ENTFERNT_PFAD, [])                # Einträge s. titel_gedaechtnis.py
+if not isinstance(_entfernt, list):
+    _entfernt = []
+
+
+def _titel_da(vid):
+    """Liegt der Titel (irgendeine Fassung, Ausschnitte zählen nicht) in der Bibliothek?"""
+    return any(k.split("|", 1)[0] == vid and not _ist_clip(k) for k in _geladen_schluessel())
+
+
+def _entfernt_merken(key, e, grund, playlist=""):
+    """Einen gelöschten oder aus einer Playlist genommenen Titel in Erinnerung
+    behalten (JN58). Ausschnitte zählen nicht: Der Titel selbst ist noch da.
+    Beiwerk: Scheitert das Schreiben, bleibt die Löschung trotzdem gültig."""
+    if not e or _ist_clip(key):
+        return
+    if grund == titel_gedaechtnis.GELOESCHT and _titel_da(key.split("|", 1)[0]):
+        return                                       # eine andere Fassung liegt noch in der Bibliothek
+    with _io_lock:
+        _entfernt[:] = titel_gedaechtnis.merken(
+            _entfernt, titel_gedaechtnis.eintrag(key, e, grund, time.time(), playlist))
+        try:
+            _json_speichern(ENTFERNT_PFAD, _entfernt)
+        except OSError as fehler:
+            _sag(f"Entfernter Titel nicht gemerkt: {fehler}", logging.WARNING)
+
+
 def _playlists_speichern():
     with _io_lock:
         _json_speichern(PLAYLIST_PFAD, _playlists)
@@ -4362,7 +4391,10 @@ def playlist_aktion(daten):
                 if isinstance(daten.get("items"), list):
                     pl["items"] = [str(k) for k in daten["items"] if str(k) in _geladen]
             elif art == "remove":
-                pl["items"] = [x for x in pl["items"] if x != daten.get("key")]
+                k = daten.get("key")
+                if k in pl["items"]:
+                    pl["items"] = [x for x in pl["items"] if x != k]
+                    _entfernt_merken(k, _geladen.get(k), titel_gedaechtnis.PLAYLIST, pl.get("name") or "")
             elif art == "reorder" and isinstance(daten.get("items"), list):
                 pl["items"] = [k for k in daten["items"] if k in pl["items"]]
             elif art == "sync_config":
@@ -4884,6 +4916,7 @@ def entdecken(playlist_id, seeds=3, je_seed=25):
         if not seed_ids:
             return {"fehler": "Keine YouTube-Titel in der Bibliothek gefunden."}
     bekannt = {k.split("|", 1)[0] for k in _geladen_schluessel()}
+    geloescht, ausgeblendet = titel_gedaechtnis.gesperrt(_entfernt), set()
 
     def _ein_seed(sid):
         if youtube_gesperrt():                        # ein früherer Seed traf auf eine Sperre
@@ -4898,6 +4931,9 @@ def entdecken(playlist_id, seeds=3, je_seed=25):
                 vid = (e or {}).get("id")
                 if not vid or vid in bekannt or vid in seed_ids:
                     continue
+                if vid in geloescht:                  # JN58: einmal gelöscht, nie wieder vorgeschlagen
+                    ausgeblendet.add(vid)
+                    continue
                 f = funde.setdefault(vid, {"id": vid, "titel": e.get("title") or "",
                                            "dauer": e.get("duration"),
                                            "kanal": e.get("channel") or e.get("uploader") or "",
@@ -4905,7 +4941,7 @@ def entdecken(playlist_id, seeds=3, je_seed=25):
                 f["score"] += 1
     liste = sorted(funde.values(), key=lambda f: (-f["score"], f["pos"]))
     return {"ok": True, "name": name, "seeds": len(seed_ids),
-            "quelle": quelle, "funde": liste}
+            "quelle": quelle, "funde": liste, "ausgeblendet": len(ausgeblendet)}
 
 
 _dialog_lock = threading.Lock()
@@ -7544,6 +7580,7 @@ NUR_PC = {
     ("POST", "/api/geraet_entfernen"): "Gerät trennen schreibt profile.json",
     ("POST", "/api/profil_anlegen"): "legt ein Profil an (profile.json)",
     ("GET", "/api/ordner_waehlen"): "öffnet einen Dialog am PC und setzt Pfade",
+    ("GET", "/api/entfernte_titel"): "Verlauf der gelöschten Titel (Löschen geht nur am PC)",
     ("GET", "/api/pfad_da"): "prüft Pfade auf dem PC",
     ("GET", "/api/geo_status"): "Geo-Einstellungen (mit lokalen Pfaden)",
     ("POST", "/api/config"): "schreibt config.json",
@@ -7613,6 +7650,7 @@ ROUTEN = {
     ("GET", "/api/pfad_da"): "_get_pfad_da",
     ("GET", "/api/migration_probelauf"): "_get_migration_probelauf",
     ("GET", "/api/entdecken"): "_get_entdecken",
+    ("GET", "/api/entfernte_titel"): "_get_entfernte_titel",
     ("GET", "/api/playlist_export"): "_get_playlist_export",
     ("GET", "/api/geo_status"): "_get_geo_status",
     ("GET", "/api/lyrics"): "_get_lyrics",
@@ -8320,6 +8358,11 @@ class Handler(BaseHTTPRequestHandler):
                              "konflikte": sum(1 for x in plan if x["konflikt"]),
                              "laeufe": migration_laeufe()[-5:]})
 
+    def _get_entfernte_titel(self):
+        # Verlauf: was wir mal hatten (JN58, NUR_PC)
+        vorhanden = {k.split("|", 1)[0] for k in _geladen_schluessel() if not _ist_clip(k)}
+        _antwort(self, 200, {"items": titel_gedaechtnis.verlauf(_entfernt, vorhanden)})
+
     def _get_entdecken(self):
         # 📻 Neues entdecken (Build 99)
         q = parse_qs(urlparse(self.path).query)
@@ -8946,6 +8989,7 @@ class Handler(BaseHTTPRequestHandler):
                     _geladen.pop(key, None)
                 _geladen_speichern()
                 _json_speichern(PLAYLIST_PFAD, _playlists)
+            _entfernt_merken(key, e, titel_gedaechtnis.GELOESCHT)
             return
         with _io_lock:
             e = _geladen.get(key)
