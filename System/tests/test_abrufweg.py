@@ -56,10 +56,20 @@ def test_standard_laesst_die_optionen_wie_sie_sind():
     assert neu == MIT_COOKIES and neu is not MIT_COOKIES
 
 
-def test_ohne_embedded_behaelt_die_cookies_und_nimmt_web_embedded_raus():
-    neu = abrufweg.anwenden(MIT_COOKIES, "ohne_embedded")
+def test_tv_behaelt_die_cookies():
+    neu = abrufweg.anwenden(MIT_COOKIES, "tv")
     assert neu["cookiesfrombrowser"] == ("firefox",)
-    assert neu["extractor_args"]["youtube"]["player_client"] == ["default", "-web_embedded"]
+    assert neu["extractor_args"]["youtube"]["player_client"] == ["tv_samsung"]
+
+
+def test_ein_alter_eintrag_mit_dem_entfernten_weg_nimmt_wieder_die_leiter():
+    """Eine Warteschlange aus 1.4.7 kann `ohne_embedded` noch tragen."""
+    item = {"weg_wunsch": "ohne_embedded", "wege_versucht": ["standard", "ohne_embedded"], "url": "x"}
+    abrufweg.fehlschlag(item, E403, True)
+    assert item["weg_naechster"] == "ohne_anmeldung"
+    gesehen = []
+    abrufweg.abrufen(MIT_COOKIES, _aufruf({}, gesehen), "auto", item)
+    assert gesehen == ["standard"]
 
 
 @pytest.mark.parametrize("name, clients", [("ohne_anmeldung", None), ("visionos", ["visionos"]),
@@ -85,12 +95,35 @@ def test_automatische_leiter_mit_cookies():
     """Die letzte Stufe ist visionos, nicht android_vr: gemessen 23.11.2026
     scheiterte ein Audio-Download über android_vr mit 403 (PO-Token-Pflicht),
     über visionos klappte er."""
-    assert abrufweg.leiter("auto", True) == ["standard", "ohne_embedded", "ohne_anmeldung", "visionos"]
+    assert abrufweg.leiter("auto", True) == ["standard", "ohne_anmeldung", "visionos"]
+
+
+def _wirklich_gefragt(monkeypatch, name):
+    """Was das eingebaute yt-dlp auf diesem Weg fragt: (angemeldet?, Clients).
+    Ohne Netz und ohne echte Cookies, nur die Auswahl des YouTube-Extraktors."""
+    from yt_dlp.extractor.youtube import YoutubeIE
+    opts = abrufweg.anwenden(MIT_COOKIES, name)
+    angemeldet = opts.pop("cookiesfrombrowser", None) is not None
+    monkeypatch.setattr(YoutubeIE, "is_authenticated", property(lambda self: angemeldet))
+    with app._ydl(opts) as ydl:
+        ie = ydl.get_info_extractor("Youtube")
+        ie.initialize()
+        return angemeldet, tuple(ie._get_requested_clients(
+            "https://www.youtube.com/watch?v=jNQXAC9IVRw", {}, False))
+
+
+def test_keine_zwei_wege_fragen_mit_diesem_yt_dlp_dasselbe(monkeypatch):
+    """yt-dlp 2026.12.12 nahm `web_embedded` aus der Vorgabe; der Weg „ohne
+    web_embedded“ hätte nach einem 403 nur den Standard wiederholt."""
+    gefragt = {}
+    for name in abrufweg.KATALOG:
+        gefragt.setdefault(_wirklich_gefragt(monkeypatch, name), []).append(name)
+    assert not [namen for namen in gefragt.values() if len(namen) > 1], gefragt
 
 
 def test_ohne_cookies_fallen_gleich_wirkende_wege_weg():
-    """Ohne Anmeldung sind Standard, ohne web_embedded und ohne Anmeldung
-    derselbe Weg: er wird nur einmal versucht."""
+    """Ohne Anmeldung sind Standard und „ohne Anmeldung“ derselbe Weg: er wird
+    nur einmal versucht."""
     assert abrufweg.leiter("auto", False) == ["standard", "visionos"]
 
 
@@ -105,7 +138,7 @@ def test_unbekannter_modus_heisst_automatisch():
 
 def test_der_zuletzt_erfolgreiche_weg_kommt_zuerst():
     assert abrufweg.leiter("auto", True, letzter="ohne_anmeldung") == [
-        "ohne_anmeldung", "standard", "ohne_embedded", "visionos"]
+        "ohne_anmeldung", "standard", "visionos"]
 
 
 def test_fester_modus_ignoriert_den_letzten_weg():
@@ -113,10 +146,10 @@ def test_fester_modus_ignoriert_den_letzten_weg():
 
 
 def test_naechster_weg_fuer_den_knopf():
-    assert abrufweg.naechster(["standard"], True) == "ohne_embedded"
+    assert abrufweg.naechster(["standard"], True) == "ohne_anmeldung"
     assert abrufweg.naechster(list(abrufweg.AUTO_LEITER), True) == "tv"
     assert abrufweg.naechster(list(abrufweg.KATALOG), True) is None
-    # ohne Cookies wirken standard/ohne_embedded/ohne_anmeldung gleich
+    # ohne Cookies wirken standard/ohne_anmeldung gleich
     assert abrufweg.naechster(["standard"], False) == "visionos"
 
 
@@ -140,7 +173,7 @@ def _aufruf(antworten, gesehen):
     return aufruf
 
 
-@pytest.mark.parametrize("stufe", [0, 1, 2, 3])
+@pytest.mark.parametrize("stufe", range(len(abrufweg.AUTO_LEITER)))
 def test_jede_stufe_kann_retten(stufe):
     """403 auf den Stufen vor `stufe`, dann klappt es: genau diese Wege, je einmal."""
     wege = abrufweg.leiter("auto", True)
@@ -177,9 +210,9 @@ def test_429_und_bot_ohne_leiter(drossel):
 def test_drossel_auf_einer_spaeteren_stufe_bricht_die_leiter_ab():
     gesehen = []
     with pytest.raises(RuntimeError, match="429"):
-        abrufweg.mit_leiter(MIT_COOKIES, _aufruf({"standard": E403, "ohne_embedded": E429}, gesehen),
+        abrufweg.mit_leiter(MIT_COOKIES, _aufruf({"standard": E403, "ohne_anmeldung": E429}, gesehen),
                             abrufweg.leiter("auto", True))
-    assert gesehen == ["standard", "ohne_embedded"]
+    assert gesehen == ["standard", "ohne_anmeldung"]
 
 
 def test_gewoehnlicher_fehler_geht_ohne_leiter_hinaus():
@@ -197,7 +230,7 @@ def test_fester_weg_meldet_den_originalfehler():
 
 def test_erfolg_wird_gemerkt_und_beim_naechsten_video_zuerst_versucht():
     wege = abrufweg.leiter("auto", True)
-    abrufweg.mit_leiter(MIT_COOKIES, _aufruf({"standard": E403, "ohne_embedded": E403}, []), wege)
+    abrufweg.mit_leiter(MIT_COOKIES, _aufruf({"standard": E403}, []), wege)
     assert abrufweg.zuletzt() == "ohne_anmeldung"
     gesehen = []
     abrufweg.mit_leiter(MIT_COOKIES, _aufruf({}, gesehen),
@@ -288,8 +321,8 @@ def test_download_rettet_sich_ueber_den_naechsten_weg(welt):
     item = _item()
     app._download_lauf(item)
     assert item["status"] == "fertig", item.get("fehler")
-    assert attrappe.wege == ["standard", "ohne_embedded"]
-    assert item["weg"] == "ohne_embedded"
+    assert attrappe.wege == ["standard", "ohne_anmeldung"]
+    assert item["weg"] == "ohne_anmeldung"
 
 
 def test_download_nach_allen_stufen_ist_eine_sperre(welt):
@@ -339,10 +372,10 @@ def test_knopf_anderen_weg_versuchen(welt):
 
 
 def test_aufloesen_nimmt_die_leiter_auch(welt):
-    attrappe = welt({"standard": E403, "ohne_embedded": {"title": "Video", "id": "ABCdef12345"}})
+    attrappe = welt({"standard": E403, "ohne_anmeldung": {"title": "Video", "id": "ABCdef12345"}})
     info = app._info_abrufen("https://www.youtube.com/watch?v=ABCdef12345", dict(MIT_COOKIES))
     assert info["title"] == "Video"
-    assert attrappe.wege == ["standard", "ohne_embedded"]
+    assert attrappe.wege == ["standard", "ohne_anmeldung"]
 
 
 def test_einstellung_abrufweg_wird_geprueft(monkeypatch):
@@ -381,7 +414,7 @@ def test_hinweis_ohne_anmeldung_nur_wer_angemeldet_war():
 def test_wechsel_wird_fuer_die_anzeige_gemeldet(welt, monkeypatch):
     """Während des Wechsels stehen Stufe, Anzahl und Weg am Eintrag, und der
     Fortschritt des gescheiterten Wegs ist genullt."""
-    attrappe = welt({"standard": E403, "ohne_embedded": E403})
+    attrappe = welt({"standard": E403, "ohne_anmeldung": E403})
     item = _item()
     gesehen = []
 
@@ -393,9 +426,9 @@ def test_wechsel_wird_fuer_die_anzeige_gemeldet(welt, monkeypatch):
     monkeypatch.setattr(app, "_ydl", beobachter)
     app._download_lauf(item)
     assert item["status"] == "fertig", item.get("fehler")
-    assert gesehen == [(None, None, None, 0.0), (2, 4, "ohne web_embedded", 0.0),
-                       (3, 4, "ohne Anmeldung", 0.0)]
-    assert item["weg"] == "ohne_anmeldung" and item["weg_titel"] == "ohne Anmeldung"
+    assert gesehen == [(None, None, None, 0.0), (2, 3, "ohne Anmeldung", 0.0),
+                       (3, 3, "Vision Pro", 0.0)]
+    assert item["weg"] == "visionos" and item["weg_titel"] == "Vision Pro"
 
 
 def test_neuer_lauf_vergisst_den_alten_wechsel():

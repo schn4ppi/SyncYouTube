@@ -9,12 +9,10 @@ PO-Token (yt-dlp #17989), andere Clients liefen weiter. Darum versucht die App
 dasselbe Video nach einem 403 über einen anderen Weg, jeden Weg höchstens
 einmal. Erst wenn alle scheitern, ist es eine echte Sperre.
 
-DIE WEGE (Stand yt-dlp 2026.10.26, `yt_dlp/extractor/youtube/_base.py`):
+DIE WEGE (Stand yt-dlp 2026.12.12, `yt_dlp/extractor/youtube/_base.py`):
 - `standard`        die Einstellung, wie sie ist (mit den Browser-Cookies, falls an).
-- `ohne_embedded`   dieselben Clients ohne `web_embedded` (der Client des
-                    November-403). Wirkt nur mit Anmeldung: ohne Anmeldung fragt
-                    yt-dlp `web_embedded` ohnehin nicht.
-- `ohne_anmeldung`  ohne Cookies; yt-dlp fragt dann `tv_samsung, visionos, web`.
+                    Angemeldet fragt yt-dlp `tv_downgraded, web`.
+- `ohne_anmeldung`  ohne Cookies; yt-dlp fragt dann `tv_samsung, visionos`.
                     Kostet Premium-Qualität, altersbeschränkte Videos und Inhalte
                     nur für Kanalmitglieder.
 - `visionos`        nur `visionos`, ohne Cookies (der Client kann keine). Braucht
@@ -24,8 +22,10 @@ DIE WEGE (Stand yt-dlp 2026.10.26, `yt_dlp/extractor/youtube/_base.py`):
                     er in 2026.10.26 ein PO-Token; GEMESSEN 23.11.2026: ein
                     Audio-Download über ihn endete mit 403, über `visionos` klappte er.
 
-Die automatische Leiter ist `standard, ohne_embedded, ohne_anmeldung, visionos`:
-erst der Weg mit dem geringsten Verlust, zuletzt ein ganz anderer Client. Der
+Die automatische Leiter ist `standard, ohne_anmeldung, visionos`: erst der Weg
+mit dem geringsten Verlust, zuletzt ein ganz anderer Client. Bis 1.4.7 stand
+dazwischen „ohne web_embedded“; seit yt-dlp 2026.12.12 gehört dieser Client nicht
+mehr zur Vorgabe, der Weg hätte nur den Standard wiederholt. Der
 Auftrag schlug zuletzt `android_vr` vor; nach der Messung oben steht dort
 `visionos`. `android_vr` bleibt als fester Weg wählbar (Besitzer-Liste).
 
@@ -39,16 +39,14 @@ import threading
 
 WEGE = {
     "standard": {"titel": "Standard", "cookies": True, "clients": None},
-    "ohne_embedded": {"titel": "ohne web_embedded", "cookies": True,
-                      "clients": ("default", "-web_embedded")},
     "ohne_anmeldung": {"titel": "ohne Anmeldung", "cookies": False, "clients": None},
     "visionos": {"titel": "Vision Pro", "cookies": False, "clients": ("visionos",)},
     "tv": {"titel": "TV", "cookies": True, "clients": ("tv_samsung",)},
     "android_vr": {"titel": "Android VR", "cookies": False, "clients": ("android_vr",)},
 }
 # Reihenfolge für den Knopf „Anderen Weg versuchen“: alle Wege, die Leiter vorn.
-KATALOG = ("standard", "ohne_embedded", "ohne_anmeldung", "visionos", "tv", "android_vr")
-AUTO_LEITER = ("standard", "ohne_embedded", "ohne_anmeldung", "visionos")
+KATALOG = ("standard", "ohne_anmeldung", "visionos", "tv", "android_vr")
+AUTO_LEITER = ("standard", "ohne_anmeldung", "visionos")
 # Einstellung „Abrufweg“: Automatisch = mit Leiter, sonst genau ein fester Weg.
 MODI = {"auto": AUTO_LEITER, "ohne_anmeldung": ("ohne_anmeldung",),
         "tv": ("tv",), "android_vr": ("android_vr",)}
@@ -86,10 +84,7 @@ def wirkung(name, hat_cookies):
     mit gleicher Wirkung sind derselbe Weg und werden nie beide versucht."""
     weg = WEGE[name]
     cookies = bool(hat_cookies and weg["cookies"])
-    clients = tuple(weg["clients"] or ("default",))
-    if not cookies and clients == ("default", "-web_embedded"):
-        clients = ("default",)                       # ohne Anmeldung fragt yt-dlp web_embedded nicht
-    return cookies, clients
+    return cookies, tuple(weg["clients"] or ("default",))
 
 
 def anwenden(opts, name):

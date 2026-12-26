@@ -23,7 +23,7 @@ STAND_DATEI = os.path.join(HIER, "bau_stand.txt")
 # Was die App zur Laufzeit braucht (exe UND Quellstart).
 LAUFZEIT = [
     # yt-dlp[default] bringt yt-dlp-ejs mit („Required for full YouTube support").
-    "yt-dlp[default]==2026.11.23",
+    "yt-dlp[default]==2026.12.12",
     # Browser-Nachahmung für yt-dlp (lag bis 1.4.0 nur zufällig in der exe).
     "curl_cffi==0.17.0",
     "pystray==0.19.5", "pillow==13.0.0", "mutagen==1.48.1", "pykakasi==2.3.0",

@@ -46,11 +46,11 @@ man ihn, denn `--enable-nonfree` fehlt.
 Diese Lizenzen verlangen keine Gegenleistung, wohl aber, dass Copyright-Vermerk und
 Lizenztext mit ausgeliefert werden; beides liegt bei (siehe oben). Nach Lizenz gebündelt:
 
-- **Unlicense:** yt-dlp 2026.11.23 · yt-dlp-ejs 0.8.0 (dieses zusätzlich MIT und ISC).
-- **MIT:** [Deno](https://deno.com) 2.9.8 (`deno.exe`) · altgraph 0.17.5 · brotli 1.2.1 ·
+- **Unlicense:** yt-dlp 2026.12.12 · yt-dlp-ejs 0.9.0 (dieses zusätzlich MIT und ISC).
+- **MIT:** [Deno](https://deno.com) 2.9.10 (`deno.exe`) · altgraph 0.17.5 · brotli 1.2.1 ·
   charset-normalizer 3.5.3 · curl_cffi 0.17.0 · Deprecated 3.0.1 · jaconv 0.5.0 ·
   jaraco.classes 3.4.0 · jaraco.context 6.1.2 · jaraco.functools 4.6.0 · keyring 25.7.0 ·
-  more-itertools 11.2.1 · pefile 2024.8.26 · setuptools 84.2.1 · six 1.17.0 · urllib3 2.8.0.
+  more-itertools 11.2.1 · pefile 2024.8.26 · setuptools 84.2.1 · six 1.17.0 · urllib3 2.8.1.
 - **MIT, [pywinrt](https://github.com/pywinrt/pywinrt)** für die Windows-Medienanmeldung
   des VLC-Motors: winrt-runtime 4.2.1 · winrt-Windows.Foundation,
   winrt-Windows.Foundation.Collections, winrt-Windows.Media und
@@ -60,7 +60,7 @@ Lizenztext mit ausgeliefert werden; beides liegt bei (siehe oben). Nach Lizenz g
   als `System/lizenzen/pywinrt_LICENSE.txt` bei.
 - **MIT-0:** cffi 2.1.1.
 - **MIT-CMU:** pillow 13.0.0.
-- **BSD (2- oder 3-Klausel):** idna 3.20 · pycparser 3.12 · pywin32-ctypes 0.2.3 ·
+- **BSD (2- oder 3-Klausel):** idna 3.22 · pycparser 3.12 · pywin32-ctypes 0.2.3 ·
   qrcode 8.2 · websockets 17.4 · wrapt 2.5.2.
 - **Doppelt lizenziert:** packaging 26.4 (Apache-2.0 oder BSD-2-Clause).
 - **Apache-2.0:** requests 2.34.2.
@@ -127,8 +127,8 @@ GPL und LGPL verlangen, dass der Quellcode zu dem verfügbar ist, was ausgeliefe
    dort in `scripts.d/`, `variants/` und `patches/`. Der FFmpeg-Quellcode selbst ist durch
    die Kennung des Builds eindeutig bestimmt: Git-Stand **`9ec5cf1aac`** im
    [FFmpeg-Repo](https://github.com/FFmpeg/FFmpeg).
-4. **Deno:** Quellcode im [Deno-Repo](https://github.com/denoland/deno), Fassung 2.9.8
-   (Datei `deno-x86_64-pc-windows-msvc.zip` der Veröffentlichung `v2.9.8`, SHA-256 geprüft,
+4. **Deno:** Quellcode im [Deno-Repo](https://github.com/denoland/deno), Fassung 2.9.10
+   (Datei `deno-x86_64-pc-windows-msvc.zip` der Veröffentlichung `v2.9.10`, SHA-256 geprüft,
    von Deno Land Inc. signiert).
 
 Wer die genannten Fassungen nicht selbst holen möchte, bekommt sie auf Nachfrage.

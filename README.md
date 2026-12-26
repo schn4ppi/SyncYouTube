@@ -15,9 +15,9 @@ tägliche Update-Check gegen dieses GitHub-Repo, standardmäßig an und abschalt
 - Warteschlange ohne Limit, Qualität je Eintrag (Beste/4K/1440p/1080p/720p/MP3), Playlist-Auflösung
 - Auto-Retry mit Backoff + Resume (setzt nach Abbruch/Neustart genau dort fort), Netzwerk-Timeout-Schutz
 - **Ausweich-Wege bei „403“:** Verweigert YouTube einen Abrufweg, versucht die App dasselbe
-  Video je einmal über andere Wege (ohne den Client `web_embedded`, ohne Anmeldung, zuletzt
+  Video je einmal über andere Wege (ohne Anmeldung, zuletzt
   über den Client von Apple Vision Pro) und merkt sich den Weg, der geklappt hat. Die
-  Warteschlange zeigt den Wechsel live („🔀 Weg 2/4“), die Fertig-Liste den Weg, über den
+  Warteschlange zeigt den Wechsel live („🔀 Weg 2/3“), die Fertig-Liste den Weg, über den
   geladen wurde. Lehnt YouTube alle Wege ab, bietet die Zeile „🔀 Anderer Weg“ an (TV,
   Android VR). Einstellbar unter „Abrufweg“ (Standard: Automatisch)
 - Bremst YouTube (403, 429, Bot-Abfrage), pausieren Abo-Prüfung, Anreichern und Entdecken

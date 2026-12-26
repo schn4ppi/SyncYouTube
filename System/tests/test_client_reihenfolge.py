@@ -1,4 +1,4 @@
-"""Angemeldet ohne Premium: yt-dlp fragt `tv_samsung` vor `web_embedded`.
+"""Angemeldet ohne Premium: yt-dlp fragt `web_embedded` nie zuerst.
 
 BEFUND (22.11.2026, Nutzer der Release-exe 1.3.4, Firefox, bei YouTube angemeldet,
 kein Premium): jeder Download endet mit »YouTube verweigert den Zugriff (403)«.
@@ -14,7 +14,9 @@ yt-dlp nimmt je Format-Kennung das Format des ERSTEN Clients (`stream_ids` in
 `_extract_formats_and_subtitles`), `web_embedded` füllt danach nur noch Lücken.
 
 Die App zieht genau diese Reihenfolge nach (`youtube_app._client_reihenfolge_nachziehen`),
-aber nur, solange yt-dlp noch die alte hat.
+aber nur, solange yt-dlp noch die alte hat. Seit yt-dlp 2026.12.12 (PR #18187)
+fragt yt-dlp angemeldet, mit und ohne Premium, `tv_downgraded, web`; damit ist
+`web_embedded` ganz aus der Vorgabe, und die App greift nicht mehr ein.
 
 Nicht gemessen (P6): ein Download mit einem echten Gratis-Konto (Besitzer-Konto hat
 Premium, dort gilt eine andere Liste), und ob YouTube das Experiment auf
@@ -49,16 +51,16 @@ def _angefragte_clients(monkeypatch, premium):
             "https://www.youtube.com/watch?v=jNQXAC9IVRw", {}, premium)
 
 
-def test_gratis_konto_fragt_tv_samsung_vor_web_embedded(monkeypatch):
+def test_gratis_konto_fragt_web_embedded_nicht_zuerst(monkeypatch):
     clients = _angefragte_clients(monkeypatch, premium=False)
-    assert "tv_samsung" in clients and "web_embedded" in clients, clients
-    assert clients.index("tv_samsung") < clients.index("web_embedded"), (
-        f"Angemeldet ohne Premium fragt yt-dlp {clients}: web_embedded vor tv_samsung "
+    assert clients and clients[0] != "web_embedded", (
+        f"Angemeldet ohne Premium fragt yt-dlp {clients}: web_embedded zuerst "
         "endet seit November 2026 im 403 (yt-dlp #17989).")
 
 
 def test_premium_bleibt_unberuehrt(monkeypatch):
-    assert _angefragte_clients(monkeypatch, premium=True)[0] == "web_creator"
+    """Die App fasst nur die Liste ohne Premium an; mit Premium gilt die von yt-dlp."""
+    assert _angefragte_clients(monkeypatch, premium=True) == list(YoutubeIE._DEFAULT_PREMIUM_CLIENTS)
 
 
 class _Attrappe:
