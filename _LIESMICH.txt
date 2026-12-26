@@ -204,10 +204,10 @@ Counter:    Oben rechts steht die Gesamtzahl aller je geladenen Dateien;
 Tag/Nacht:  Der 🌙/☀-Knopf oben rechts schaltet zwischen dunkel und hell um
             (die Wahl wird im Browser gemerkt).
 
-Firefox:    Im Ordner  firefox-addon\  liegt eine Erweiterung, die Videos per
-            Rechtsklick oder per unscheinbarem Hover-Knopf direkt an die
-            Warteschlange schickt. Installation: firefox-addon\INSTALLATION.txt.
-            Die App muss dafür laufen.
+Firefox:    Die Erweiterung SyncYouTube schickt Videos per Rechtsklick oder per
+            unscheinbarem Hover-Knopf direkt an die Warteschlange. Installieren:
+            in den Einstellungen unter „Browser-Erweiterung“.
+            Läuft die App nicht, startet die Erweiterung sie.
 
 Geo-Sperre: „Nicht in deinem Land verfügbar" umgeht die App automatisch — sie
             probiert MEHRERE Wege der Reihe nach durch, bis einer Zugang gibt

@@ -326,6 +326,7 @@ def pytest_sessionfinish(session, exitstatus):
 
 from yt_dlp import cookies as _yt_dlp_cookies  # noqa: E402
 
+import browser_start  # noqa: E402  (Import schreibt nichts)
 import cookie_kopie  # noqa: E402
 import filme  # noqa: E402
 import geo  # noqa: E402
@@ -426,6 +427,21 @@ def _keine_echte_firewall(monkeypatch):
     yield zugriffe
     if zugriffe:
         pytest.fail(f"Test griff auf die echte Firewall zu ({', '.join(zugriffe)})", pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def _keine_echte_anmeldung_bei_firefox(monkeypatch):
+    """26.12.2026: Kein Test liest oder ändert, was das echte Firefox starten darf."""
+    zugriffe = []
+
+    def gesperrt(*_a):
+        zugriffe.append(1)
+        pytest.fail("Test griff auf den echten Firefox-Eintrag in der Registry zu (browser_start)", pytrace=False)
+    monkeypatch.setattr(browser_start, "_eintrag_lesen", gesperrt)
+    monkeypatch.setattr(browser_start, "_eintrag_schreiben", gesperrt)
+    yield zugriffe
+    if zugriffe:
+        pytest.fail("Test griff auf den echten Firefox-Eintrag in der Registry zu", pytrace=False)
 
 
 def _film_sperre(name):

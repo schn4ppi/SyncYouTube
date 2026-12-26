@@ -4,6 +4,7 @@
 const api = (typeof browser !== "undefined") ? browser : chrome;
 const APP = "http://127.0.0.1:8776/api/add";
 const APP_STATUS = "http://127.0.0.1:8776/api/status";
+const APP_SEITE = "http://127.0.0.1:8776";
 
 // App-läuft-Ping mit Cache (22.07.): das Content-Skript fragt vor dem
 // Einblenden des Hover-Knopfs — läuft der Downloader nicht, gibt es keinen Knopf.
@@ -17,6 +18,39 @@ async function appLebt() {
     appOk = !!r.ok;
   } catch (e) { appOk = false; }
   return appOk;
+}
+
+// ---- App starten (v1.3.0, der Besitzer 26.12.) ------------------------------
+// Firefox startet dafür das Programm, das sich unter diesem Namen angemeldet hat
+// (System/browser_start.py, bei jedem Programmstart). Die Antwort kommt, wenn die
+// App bereit ist. false = nicht möglich: nie angemeldet, kam nicht hoch, oder ein
+// Browser ohne diese Berechtigung (Chrome und Edge: dort fehlt die Funktion).
+const HOST = "syncyoutube";
+let startLauf = null;                              // Klicks während des Starts teilen ihn sich
+function appStarten() {
+  if (!api.runtime.sendNativeMessage) return Promise.resolve(false);
+  startLauf = startLauf || api.runtime.sendNativeMessage(HOST, {})
+    .then((a) => !!(a && a.ok), () => false)
+    .then((ok) => {
+      startLauf = null;
+      if (ok) { appOk = true; appOkTs = Date.now(); }
+      return ok;
+    });
+  return startLauf;
+}
+
+// Der eine Weg zu /api/add. Wirft einen Fehler mit .http, wenn die App ablehnt, und
+// einen ohne, wenn sie nicht läuft. War sie eben erst aus (Ping beim Einblenden des
+// Knopfs), wird nicht noch einmal gefragt: Firefox wartet sonst Sekunden auf den
+// geschlossenen Port, und der Start merkt selbst, ob sie inzwischen läuft.
+// BEWUSST ohne Content-Type-Header: so ist es ein "einfacher" Request ohne
+// CORS-Preflight — funktioniert auch dann, wenn Firefox die Host-Erlaubnis
+// (MV3 = opt-in!) nicht erteilt hat. Der Server parst den Body ohnehin als JSON.
+async function anApp(body) {
+  if (api.runtime.sendNativeMessage && !appOk && Date.now() - appOkTs < 20000) throw new Error("App aus");
+  const r = await fetch(APP, { method: "POST", body: JSON.stringify(body) });
+  if (!r.ok) { const err = new Error("HTTP " + r.status); err.http = true; throw err; }
+  appOk = true; appOkTs = Date.now();                // Erfolg zählt als frischer Ping
 }
 
 // ---- Offline-Merkliste (v1.2.0, der Besitzer 05.08.) --------------------------------
@@ -91,47 +125,66 @@ async function gemerktListe(lid) {
   return !!l["liste:" + lid];
 }
 
-let flushLaeuft = false;
-async function merkFlush() {
-  // Review-Fund 6: das Flag muss VOR den awaits stehen — sonst lesen Alarm
-  // und Ping im selben Fenster denselben Stand und reihen alles doppelt ein.
-  if (flushLaeuft) return;
-  flushLaeuft = true;
+// Review-Fund 6: der Lauf muss VOR den awaits vermerkt sein — sonst lesen Alarm
+// und Ping im selben Fenster denselben Stand und reihen alles doppelt ein.
+let flushLauf = null;
+const eingereiht = new Set();                      // Schlüssel, die irgendein Durchgang zugestellt hat
+function merkFlush() {
+  flushLauf = flushLauf || merkFlushLauf().finally(() => { flushLauf = null; });
+  return flushLauf;
+}
+async function merkFlushLauf() {
   let ok = 0;
-  try {
-    const liste = await merkLesen();
-    const keys = Object.keys(liste);
-    if (!keys.length) return;
-    if (!(await appLebt())) return;
-    for (const k of keys.sort((a, b) => (liste[a].ts || 0) - (liste[b].ts || 0))) {
-      const e = liste[k];
-      const body = { urls: e.url };
-      if (e.art === "liste") {
-        body.ganze_liste = true;
-        if (e.von) body.von = e.von;
-        if (e.bis) { body.bis = e.bis; body.limit = e.bis; }
+  const liste = await merkLesen();
+  const keys = Object.keys(liste);
+  if (!keys.length) return;
+  if (!(await appLebt())) return;
+  for (const k of keys.sort((a, b) => (liste[a].ts || 0) - (liste[b].ts || 0))) {
+    const e = liste[k];
+    const body = { urls: e.url };
+    if (e.art === "liste") {
+      body.ganze_liste = true;
+      if (e.von) body.von = e.von;
+      if (e.bis) { body.bis = e.bis; body.limit = e.bis; }
+    }
+    if (e.qualitaet) body.qualitaet = e.qualitaet;
+    try {
+      const r = await fetch(APP, { method: "POST", body: JSON.stringify(body) });
+      if (!r.ok) continue;                       // App-Fehler: Eintrag bleibt für später
+      ok += 1;
+      eingereiht.add(k);
+      await merkAendern((l) => { delete l[k]; });   // genau DIESEN Schlüssel abhaken
+      if (e.art !== "liste") {
+        const id = k.split("|")[0];              // Schlüssel = "<id>|<qualitaet>"
+        if (id.length >= 6) habCache.set(id, { da: true, ts: Date.now() });
       }
-      if (e.qualitaet) body.qualitaet = e.qualitaet;
-      try {
-        const r = await fetch(APP, { method: "POST", body: JSON.stringify(body) });
-        if (!r.ok) continue;                       // App-Fehler: Eintrag bleibt für später
-        ok += 1;
-        await merkAendern((l) => { delete l[k]; });   // genau DIESEN Schlüssel abhaken
-        if (e.art !== "liste") {
-          const id = k.split("|")[0];              // Schlüssel = "<id>|<qualitaet>"
-          if (id.length >= 6) habCache.set(id, { da: true, ts: Date.now() });
-        }
-      } catch (err) { break; }                     // App wieder weg -> Rest wartet weiter
-    }
-    if (ok) {
-      // Die App zeigt die Info selbst („x vorgemerkte Downloads werden geholt").
-      try {
-        await fetch("http://127.0.0.1:8776/api/addon_nachschub",
-                    { method: "POST", body: JSON.stringify({ n: ok }) });
-      } catch (e) { /* Info ist Kür, das Einreihen war die Pflicht */ }
-      melden("⬇ " + ok + " vorgemerkte Downloads eingereiht", "");
-    }
-  } finally { flushLaeuft = false; }
+    } catch (err) { break; }                     // App wieder weg -> Rest wartet weiter
+  }
+  if (ok) {
+    // Die App zeigt die Info selbst („x vorgemerkte Downloads werden geholt").
+    try {
+      await fetch("http://127.0.0.1:8776/api/addon_nachschub",
+                  { method: "POST", body: JSON.stringify({ n: ok }) });
+    } catch (e) { /* Info ist Kür, das Einreihen war die Pflicht */ }
+    melden("⬇ " + ok + " vorgemerkte Downloads eingereiht", "");
+  }
+}
+
+// Klick bei ausgeschalteter App (v1.3.0): erst sicher vormerken, dann die App
+// starten und alles Vorgemerkte einreihen. Klappt der Start nicht, bleibt die
+// Vormerkung stehen und der Minuten-Wecker holt sie nach, wie seit v1.2.0.
+async function merkenUndStarten(eintrag) {
+  const key = merkKey(eintrag);
+  eingereiht.delete(key);
+  await merken(eintrag);
+  if (await appStarten()) {
+    await merkFlush();
+    // Noch einmal: ein schon laufender Durchgang kann vor dieser Vormerkung gelesen haben.
+    if (!eingereiht.has(key)) await merkFlush();
+  }
+  if (eingereiht.has(key)) return { ok: true };
+  if ((await merkLesen())[key]) return { ok: true, gemerkt: true };
+  return { ok: false, fehler: "Vormerkung zurückgenommen" };
 }
 try {
   api.alarms.create("ytdl-merk", { periodInMinutes: 1 });
@@ -211,10 +264,25 @@ async function habListe(id) {
   return da;
 }
 
+// v1.1.2: KOMPLETT eingereiht (ohne von/bis) -> sofort als „hab" merken.
+function listeKomplett(body) {
+  const lm = (body.urls || "").match(/[?&]list=([\w-]+)/);
+  if (lm && !body.von && !body.bis) listenCache.set(lm[1], { da: true, ts: Date.now() });
+}
+
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.typ === "ping") {
     appLebt().then((ok) => { if (ok) merkFlush(); sendResponse({ ok }); });
     return true;                                   // Antwort kommt asynchron
+  }
+  if (msg && msg.typ === "starten") {
+    // v1.3.0: Knopf im kleinen Fenster. Die Seite öffnet HIER, denn Firefox
+    // schließt das Fenster, sobald ein Tab aufgeht.
+    appStarten().then((ok) => {
+      if (ok) { api.tabs.create({ url: APP_SEITE }); merkFlush(); }
+      sendResponse({ ok });
+    });
+    return true;
   }
   if (msg && msg.typ === "hab") {
     // v1.2.0: gemerkt reist mit — der Knopf zeigt Vorgemerktes gelb mit „…".
@@ -249,24 +317,20 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.von) body.von = msg.von;
     if (msg.bis) { body.bis = msg.bis; body.limit = msg.bis; }
     if (msg.qualitaet) body.qualitaet = msg.qualitaet;
-    fetch(APP, { method: "POST", body: JSON.stringify(body) })
-      .then((r) => { if (!r.ok) { const err = new Error("HTTP " + r.status); err.http = true; throw err; }
-        appOk = true; appOkTs = Date.now();
-        // v1.1.2: KOMPLETT eingereiht (ohne von/bis) -> sofort als „hab" merken.
-        if (!body.von && !body.bis) {
-          const lm = (msg.url || "").match(/[?&]list=([\w-]+)/);
-          if (lm) listenCache.set(lm[1], { da: true, ts: Date.now() });
-        }
+    anApp(body)
+      .then(() => {
+        listeKomplett(body);
         melden("Playlist in die Warteschlange ✓", "");
         merkFlush();                                   // App lebt -> Rückstau mitnehmen
         sendResponse({ ok: true }); })
       .catch(async (e) => { appOk = false; appOkTs = Date.now();
         if (!e.http) {
-          // v1.2.0 (der Besitzer): App aus -> Liste samt von/bis persistent vormerken.
-          await merken({ art: "liste", url: msg.url, von: msg.von || null,
-                         bis: msg.bis || null, qualitaet: msg.qualitaet || null });
-          melden("Playlist vorgemerkt — lädt beim nächsten App-Start", "");
-          sendResponse({ ok: true, gemerkt: true });
+          // v1.3.0: App aus -> starten und einreihen, sonst samt von/bis vormerken.
+          const res = await merkenUndStarten({ art: "liste", url: msg.url, von: msg.von || null,
+                                               bis: msg.bis || null, qualitaet: msg.qualitaet || null });
+          if (res.gemerkt) melden("Playlist vorgemerkt — lädt beim nächsten App-Start", "");
+          else if (res.ok) listeKomplett(body);
+          sendResponse(res);
           return;
         }
         sendResponse({ ok: false, fehler: String((e && e.message) || e) }); });
@@ -289,12 +353,7 @@ async function senden(url, qualitaet, sichtbarMelden) {
   const body = { urls: url };
   if (qualitaet) body.qualitaet = qualitaet;
   try {
-    // BEWUSST ohne Content-Type-Header: so ist es ein "einfacher" Request ohne
-    // CORS-Preflight — funktioniert auch dann, wenn Firefox die Host-Erlaubnis
-    // (MV3 = opt-in!) nicht erteilt hat. Der Server parst den Body ohnehin als JSON.
-    const r = await fetch(APP, { method: "POST", body: JSON.stringify(body) });
-    if (!r.ok) { const err = new Error("HTTP " + r.status); err.http = true; throw err; }
-    appOk = true; appOkTs = Date.now();                    // Erfolg zählt als frischer Ping
+    await anApp(body);
     melden("In die Warteschlange ✓", kurz(url));   // Erfolg: nur wenn eingeschaltet
     merkFlush();                                          // App lebt -> evtl. Rückstau mitnehmen
     return { ok: true };
@@ -302,11 +361,14 @@ async function senden(url, qualitaet, sichtbarMelden) {
     const grund = String((e && e.message) || e);
     appOk = false; appOkTs = Date.now();
     if (!e.http) {
-      // v1.2.0 (der Besitzer): App aus -> der Klick geht NICHT verloren, sondern wird
-      // persistent vorgemerkt und beim nächsten App-Start eingereiht.
-      await merken({ art: "video", url, qualitaet: qualitaet || null });
-      melden("Vorgemerkt — lädt beim nächsten App-Start", kurz(url), !!sichtbarMelden);
-      return { ok: true, gemerkt: true };
+      // App aus -> der Klick geht NICHT verloren (v1.2.0): vormerken, die App
+      // starten und einreihen (v1.3.0); geht das nicht, beim nächsten App-Start.
+      const res = await merkenUndStarten({ art: "video", url, qualitaet: qualitaet || null });
+      if (res.ok) {
+        melden(res.gemerkt ? "Vorgemerkt — lädt beim nächsten App-Start" : "SyncYouTube gestartet, lädt jetzt",
+               kurz(url), !!sichtbarMelden);
+      }
+      return res;
     }
     // App LÄUFT, lehnte aber ab (HTTP-Fehler): ehrlich melden, nicht horten.
     melden("Fehlgeschlagen: " + grund, "Läuft SyncYouTube?");

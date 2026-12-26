@@ -98,7 +98,10 @@ tägliche Update-Check gegen dieses GitHub-Repo, standardmäßig an und abschalt
   Profils. TMDB- und OMDb-Schlüssel für Bewertungen sind freiwillig
 - Browser-Erweiterung **SyncYouTube** für Firefox (ab Firefox 140), Chrome und Edge
   (`System/browser-addon/`, ein Code): ⬇-Knopf auf YouTube und Rechtsklick-Menü; läuft die
-  App nicht, merkt sie sich die Klicks. Die von Mozilla signierte Firefox-`.xpi` liegt beim
+  App nicht, startet Firefox sie, Chrome und Edge merken sich die Klicks. Die App trägt sich
+  dafür beim Start für den angemeldeten Nutzer bei Firefox ein (Registry,
+  `HKCU\Software\Mozilla\NativeMessagingHosts\syncyoutube`); nur diese Erweiterung darf sie
+  starten. Die von Mozilla signierte Firefox-`.xpi` liegt beim
   Release und ist über das Tray-Menü/die Einstellungen installierbar; danach aktualisiert
   sie sich in Firefox selbst über die Releases dieses Repos
 - **Selbst-Update** (Standard an): die exe prüft täglich dieses Repo, lädt verifiziert

@@ -28,22 +28,44 @@ notify.addEventListener("change", () => {
   api.storage.local.set({ ytdl_notify: notify.checked });
 });
 
-document.getElementById("oeffnen").addEventListener("click", () => {
-  api.tabs.create({ url: APP });
+// EIN Knopf (v1.3.0): öffnet die Warteschlange, oder startet SyncYouTube, solange
+// es nicht läuft. Starten kann nur Firefox; anderswo fehlt die Funktion.
+const knopf = document.getElementById("oeffnen");
+const startbar = !!api.runtime.sendNativeMessage;
+let appAn = false;                                   // erst true, wenn sie geantwortet hat
+function zeige(gut, text) {
+  status.className = "status " + (gut ? "ok" : "bad");
+  status.textContent = text;
+  knopf.textContent = !appAn && startbar ? "SyncYouTube starten" : "Warteschlange öffnen";
+}
+knopf.addEventListener("click", () => {
+  if (appAn || !startbar) { api.tabs.create({ url: APP }); return; }
+  knopf.disabled = true;
+  zeige(true, "SyncYouTube startet …");
+  // Das Hintergrundskript startet und öffnet danach die Seite; dieses Fenster
+  // schließt Firefox dabei von selbst.
+  api.runtime.sendMessage({ typ: "starten" }).then((r) => !!(r && r.ok), () => false).then((ok) => {
+    knopf.disabled = false;
+    if (ok) verbinden();
+    else zeige(false, "✗ Der Start hat nicht geklappt. Bitte SyncYouTube einmal von Hand starten, danach geht es von hier.");
+  });
 });
 
-// Verbindung testen
-fetch(APP + "/api/status")
-  .then((r) => r.json())
-  .then((d) => {
-    const n = (d.db && d.db.gesamt) || 0;
-    status.className = "status ok";
-    status.textContent = "✓ Verbunden — " + n + " Downloads insgesamt";
-  })
-  .catch(() => {
-    status.className = "status bad";
-    status.textContent = "✗ App nicht erreichbar — bitte SyncYouTube starten";
-  });
+// Verbindung testen. Höchstens 1,5 s: Firefox wartet auf einen geschlossenen Port
+// länger, und wer starten will, soll nicht so lange raten.
+function verbinden() {
+  fetch(APP + "/api/status", { signal: AbortSignal.timeout(1500) })
+    .then((r) => r.json())
+    .then((d) => {
+      appAn = true;
+      zeige(true, "✓ Verbunden — " + ((d.db && d.db.gesamt) || 0) + " Downloads insgesamt");
+    })
+    .catch(() => {
+      appAn = false;
+      zeige(false, startbar ? "SyncYouTube läuft nicht" : "✗ App nicht erreichbar — bitte SyncYouTube starten");
+    });
+}
+verbinden();
 
 // v1.1.1 (der Besitzer): aktive Version unten zeigen + Update-Stand mit 1-Klick.
 // Die APP holt die Kanal-updates.json (/api/addon_update) — das Addon braucht

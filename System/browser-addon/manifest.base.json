@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SyncYouTube",
-  "version": "1.2.1",
-  "description": "Schickt YouTube-Videos per Rechtsklick oder ⬇-Knopf an SyncYouTube auf dem eigenen PC (127.0.0.1:8776). Läuft die App nicht, merkt sich das Add-on die Klicks und reiht sie beim nächsten Start ein.",
+  "version": "1.3.0",
+  "description": "Schickt YouTube-Videos per Rechtsklick oder ⬇-Knopf an SyncYouTube auf dem eigenen PC (127.0.0.1:8776). Läuft die App nicht, startet Firefox sie; sonst merkt sich das Add-on die Klicks bis zum nächsten Start.",
   "permissions": ["contextMenus", "storage", "notifications", "alarms"],
   "host_permissions": ["http://127.0.0.1:8776/*"],
   "content_scripts": [

@@ -44,6 +44,7 @@ from urllib.parse import urlencode, urlparse, urlsplit, parse_qs, parse_qsl
 import abrufweg             # Ausweich-Leiter bei 403 + Einstellung „Abrufweg“ (22.11.2026)
 import cookie_kopie         # Firefox-Cookies samt WAL für yt-dlp (Lehre aus ein anderes Projekt, 24.09.2026)
 import json_ablage as ablage       # gemeinsamer Kern: atomares Schreiben mit Wiederholung (F5)
+import browser_start        # Start aus der Firefox-Erweiterung (26.12.2026)
 import geo
 import heimnetz             # kommt das Handy durch die Windows-Firewall? (25.12.2026)
 import lautheit             # Lautstärke angleichen: messen, merken, Faktor (12.12.2026)
@@ -9346,6 +9347,8 @@ def main():
         # Namen und Symbol. Im Hintergrund, idempotent; eine fremde Verknüpfung
         # gleichen Namens bleibt unberührt. Eine Probe legt nie etwas an.
         windows_kennung.startmenue_eintrag(faden=True, log=_kennung_log)
+        # Damit die Firefox-Erweiterung das Programm starten kann (Vorgabe 26.12.2026).
+        browser_start.einrichten(DATEN_DIR, log=_kennung_log)
     try:
         # Windows-Medienanmeldung des VLC-Motors: hier nur die Brücke — Fenster
         # und Anmeldung entstehen erst beim ersten Abspielen im VLC (lazy).

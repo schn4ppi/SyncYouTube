@@ -26,7 +26,10 @@ DIST = os.path.join(HERE, "dist")
 VARIANTEN = {
     "chrome":  {"background": {"service_worker": "background.js"}},
     "edge":    {"background": {"service_worker": "background.js"}},
+    # nativeMessaging: SyncYouTube starten (System/browser_start.py). Nur Firefox; für
+    # Chrome und Edge müsste sich das Programm je Store-Kennung eigens anmelden.
     "firefox": {"background": {"scripts": ["background.js"]},
+                "zusatzrechte": ["nativeMessaging"],
                 "browser_specific_settings": {
                     "gecko": {"id": "youtube-downloader@jbk.local", "strict_min_version": "140.0",
                               # 140.0: erst ab Firefox 140 kennt Firefox die Datenschutz-Angabe
@@ -65,6 +68,8 @@ def icons_erzeugen():
 def baue(browser, extra):
     with open(os.path.join(HERE, "manifest.base.json"), encoding="utf-8") as f:
         manifest = json.load(f)
+    extra = dict(extra)
+    manifest["permissions"] += extra.pop("zusatzrechte", [])
     manifest.update(extra)
     ziel = os.path.join(DIST, browser)
     if os.path.exists(ziel):

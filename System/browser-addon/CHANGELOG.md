@@ -3,6 +3,19 @@
 > Diese Liste wird je Version auch als AMO-Versionsnotiz hinterlegt
 > (`amo_sign.py` liest den obersten passenden Eintrag beim Einreichen).
 
+## 1.3.0
+- **SyncYouTube aus Firefox starten:** Läuft das Programm nicht, heißt der Knopf im
+  kleinen Fenster „SyncYouTube starten". Er startet es im Hintergrund und öffnet
+  danach die Warteschlange.
+- Ein Klick auf ⬇ (oder der Rechtsklick) startet das Programm jetzt ebenfalls und
+  lädt gleich, statt nur vorzumerken. Klappt der Start nicht, bleibt der Klick wie
+  bisher vorgemerkt.
+- Dafür fragt Firefox beim Update einmal nach einer neuen Berechtigung („Nachrichten
+  mit anderen Programmen austauschen"). Die Erweiterung kann damit genau ein
+  Programm starten, SyncYouTube, und nichts anderes.
+- Voraussetzung: eine SyncYouTube-Fassung, die sich bei Firefox anmeldet (nach
+  1.4.8), einmal von Hand gestartet. Nur Firefox; Chrome und Edge merken weiter vor.
+
 ## 1.2.1
 - Heißt jetzt wie die App: **SyncYouTube** (vorher „YouTube → Downloader").
   Meldungen nennen nicht mehr die alte Startdatei „YouTube-Downloader.bat",
