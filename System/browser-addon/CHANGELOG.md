@@ -13,8 +13,7 @@
 - Dafür fragt Firefox beim Update einmal nach einer neuen Berechtigung („Nachrichten
   mit anderen Programmen austauschen"). Die Erweiterung kann damit genau ein
   Programm starten, SyncYouTube, und nichts anderes.
-- Voraussetzung: eine SyncYouTube-Fassung, die sich bei Firefox anmeldet (nach
-  1.4.8), einmal von Hand gestartet. Nur Firefox; Chrome und Edge merken weiter vor.
+- Voraussetzung: SyncYouTube ab 1.4.9, einmal von Hand gestartet. Nur Firefox; Chrome und Edge merken weiter vor.
 
 ## 1.2.1
 - Heißt jetzt wie die App: **SyncYouTube** (vorher „YouTube → Downloader").
