@@ -740,11 +740,24 @@ def test_seite_verlaengert_das_token_cookie(monkeypatch, seite):
     assert "httponly" in attr and attr.get("samesite") == "Strict" and attr.get("path") == "/"
 
 
-def test_code_cookie_wird_nicht_verlaengert(monkeypatch):
-    """Der Code gilt 30 Tage ab der Eingabe (offene Frage an den Besitzer, ob länger)."""
+@pytest.mark.parametrize("seite", ["/", "/index.html", "/m"])
+def test_seite_verlaengert_das_code_cookie(monkeypatch, seite):
+    """Entscheid 27.10.2026: Auch der Code zählt ab dem letzten Öffnen. Vorher lief
+    er 30 Tage nach der EINGABE ab, auch auf einem Handy, das täglich benutzt wird."""
     _fernsteuerung(monkeypatch)
-    st, koepfe, _ = _anfrage("/m", ip=LAN, kopf={"Host": PC_IM_LAN, "Cookie": f"syncyt_code={CODE}"})
-    assert st == 200 and "set-cookie" not in koepfe
+    st, koepfe, _ = _anfrage(seite, ip=LAN, kopf={"Host": PC_IM_LAN, "Cookie": f"syncyt_code={CODE}"})
+    assert st == 200, (seite, st)
+    wert, attr = _attribute(_kekse(koepfe)["syncyt_code"])
+    assert wert == CODE and int(attr["max-age"]) == app.COOKIE_DAUER["syncyt_code"]
+    assert "httponly" in attr and attr.get("samesite") == "Strict" and attr.get("path") == "/"
+
+
+def test_ein_alter_code_wird_nicht_verlaengert(monkeypatch):
+    """Nach „Code erneuern“ gilt der alte nicht mehr: Cookie löschen, nie verlängern."""
+    _fernsteuerung(monkeypatch)
+    _st, koepfe, _ = _anfrage("/m", ip=LAN, kopf={"Host": PC_IM_LAN, "Cookie": "syncyt_code=alterCode1"})
+    wert, attr = _attribute(_kekse(koepfe)["syncyt_code"])
+    assert wert == "" and int(attr["max-age"]) == 0
 
 
 def test_kopf_und_adresse_bleiben_als_rueckfall(monkeypatch):

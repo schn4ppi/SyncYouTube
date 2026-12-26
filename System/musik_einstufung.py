@@ -17,15 +17,12 @@ App ruft `musik_einstufung.X`; `youtube_app.X` bleibt als Verweis erreichbar
 """
 import re
 
-# Datei-Endungen, jede Fassung EINMAL (Gesamtprüfung Y3). Vorher standen die
-# Audio-Endungen an fünf Stellen in drei Fassungen. Ob `.wav` und `.aac`
-# überall als Audio gelten, ist Frage 7 (Zähler und Auto-Tag änderten sich);
-# bis zur Antwort bleibt jede Fassung, wie sie war (Proben:
-# tests/test_doppelungen.py::test_audio_endungen_ergebnis_bleibt_gleich).
+# Datei-Endungen, EINE Liste für alle Stellen (Entscheid 27.10.2026). Vorher gab
+# es drei Fassungen: eine WAV- oder AAC-Datei galt beim Abspielen als Ton, beim
+# Zählen und Auto-Taggen aber als Video. In die Datei selbst schreibt das
+# Auto-Tagging weiter nur bei MP3 (Wächter: tests/test_doppelungen.py).
 AUDIO_EXT = (".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav", ".aac")
 VIDEO_EXT = (".mp4", ".mkv", ".webm", ".mov", ".avi")
-AUDIO_EXT_OHNE_AAC = (".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav")   # Kategorie aus dem Namen
-AUDIO_EXT_OHNE_WAV_AAC = (".mp3", ".m4a", ".opus", ".ogg", ".flac")      # Musik-Einstufung, Zähler
 MUSIKVIDEO_EXT = (".mp4", ".mkv", ".webm")                               # Videos, die ein Lied sein können
 
 
@@ -37,7 +34,7 @@ def _titel_aus_name(name):
 
 def _kat_aus_name(name):
     n = (name or "").lower()
-    return "MP3" if n.endswith(AUDIO_EXT_OHNE_AAC) else "Video"
+    return "MP3" if n.endswith(AUDIO_EXT) else "Video"
 
 
 def _kanal_nummern(eintraege):
@@ -149,7 +146,7 @@ def _ist_musik(e):
     Let's Play und bekommt Zufallstreffer statt Daten.
     """
     n = (e.get("name") or "").lower()
-    if e.get("kategorie") == "MP3" or n.endswith(AUDIO_EXT_OHNE_WAV_AAC):
+    if e.get("kategorie") == "MP3" or n.endswith(AUDIO_EXT):
         return True
     if not n.endswith(MUSIKVIDEO_EXT):
         return False
@@ -208,7 +205,7 @@ def _musik_grad(e):
     # Mateus Asato, Shania Twain). Also: eine Audiodatei ohne Ausschlussgrund
     # zählt als wahrscheinlich; bei Videos braucht es weiter ein Indiz.
     n = (e.get("name") or "").lower()
-    if e.get("kategorie") == "MP3" or n.endswith(AUDIO_EXT_OHNE_WAV_AAC):
+    if e.get("kategorie") == "MP3" or n.endswith(AUDIO_EXT):
         return "wahrscheinlich"
     if _ist_musik_muster(e):
         return "wahrscheinlich"

@@ -15,6 +15,8 @@ import json
 import os
 import sys
 
+import pytest
+
 MODUL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_DIR = os.path.dirname(os.path.abspath(__file__))
 for _pfad in (MODUL_DIR, TEST_DIR):
@@ -215,30 +217,29 @@ def test_musikmuster_steht_an_einer_stelle(monkeypatch):
 
 
 # ------------------------------------------------------------ Audio-Endungen (Y3)
-# Vorher fünf Stellen in drei Fassungen (Abschnitt 5). Ob `.wav` und `.aac`
-# überall als Audio gelten, ist Frage 7 (Abschnitt 9): Zähler und Auto-Tag
-# änderten sich. Bis dahin bleibt jede Fassung, wie sie ist. Diese Proben
-# halten das heutige Ergebnis fest, auch das Uneinheitliche.
+# Vorher fünf Stellen in drei Fassungen (Abschnitt 5); eine WAV-Datei galt je nach
+# Stelle als Ton oder als Video. Seit dem Entscheid vom 27.10.2026 (Frage 7) gilt
+# überall dieselbe Liste, auch für Zähler und Auto-Tag.
 
 ENDUNGEN = (".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav", ".aac",
             ".mp4", ".mkv", ".webm", ".mov", ".avi", ".txt")
-AUDIO_KURZ = {".mp3", ".m4a", ".opus", ".ogg", ".flac"}
+AUDIO = {".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav", ".aac"}
 
 
-def test_audio_endungen_ergebnis_bleibt_gleich(monkeypatch):
+def test_audio_endungen_gelten_ueberall_gleich(monkeypatch):
     kat = {e: app._kat_aus_name("x" + e) for e in ENDUNGEN}
-    assert kat == {e: "MP3" if e in AUDIO_KURZ | {".wav"} else "Video" for e in ENDUNGEN}
+    assert kat == {e: "MP3" if e in AUDIO else "Video" for e in ENDUNGEN}
     musik = {e: app._ist_musik({"name": "x" + e}) for e in ENDUNGEN}
-    assert musik == {e: e in AUDIO_KURZ for e in ENDUNGEN}          # .wav/.aac: nein
+    assert musik == {e: e in AUDIO for e in ENDUNGEN}
     grad = {e: app._musik_grad({"name": "x" + e}) for e in ENDUNGEN}
-    assert grad == {e: "wahrscheinlich" if e in AUDIO_KURZ else "nein" for e in ENDUNGEN}
+    assert grad == {e: "wahrscheinlich" if e in AUDIO else "nein" for e in ENDUNGEN}
     video = {e: app._ist_musik({"name": "Queen - Song" + e}) for e in ENDUNGEN}
-    assert video == {e: e in AUDIO_KURZ | {".mp4", ".mkv", ".webm"} for e in ENDUNGEN}
+    assert video == {e: e in AUDIO | {".mp4", ".mkv", ".webm"} for e in ENDUNGEN}
     soll = {e: app._soll_kategorie("x" + e) for e in (".wav", ".aac", ".mp3", ".txt")}
     assert soll == {".wav": "MP3", ".aac": "MP3", ".mp3": "MP3", ".txt": ""}   # alle sieben
     monkeypatch.setattr(app, "_geladen", {f"id{i}|q": {"name": "x" + e} for i, e in enumerate(ENDUNGEN)})
     assert app.db_statistik() == {"gesamt": len(ENDUNGEN),
-                                  "kategorien": {"MP3": len(AUDIO_KURZ), "Video": len(ENDUNGEN) - len(AUDIO_KURZ)}}
+                                  "kategorien": {"MP3": len(AUDIO), "Video": len(ENDUNGEN) - len(AUDIO)}}
 
 
 def audio_endungslisten(quelltext):
@@ -255,8 +256,8 @@ def audio_endungslisten(quelltext):
 
 
 def test_audio_endungen_stehen_an_einer_stelle():
-    """Jede Fassung steht einmal in musik_einstufung.py; eine neue Liste
-    anderswo wäre die sechste Stelle. Auto-Discovery über alle Programm-Dateien."""
+    """Es gibt EINE Liste, in musik_einstufung.py; eine zweite, dort oder anderswo,
+    liefe wieder auseinander. Auto-Discovery über alle Programm-Dateien."""
     funde = {}
     for pfad in sorted(glob.glob(os.path.join(MODUL_DIR, "*.py"))
                        + glob.glob(os.path.join(MODUL_DIR, "tools", "*.py"))):
@@ -265,7 +266,26 @@ def test_audio_endungen_stehen_an_einer_stelle():
         if zeilen:
             funde[os.path.relpath(pfad, MODUL_DIR)] = zeilen
     assert set(funde) == {"musik_einstufung.py"}, funde
-    assert len(funde["musik_einstufung.py"]) == 3, "drei Fassungen, je einmal (Frage 7 offen)"
+    assert len(funde["musik_einstufung.py"]) == 1, funde
+
+
+@pytest.mark.parametrize("endung", [".wav", ".aac"])
+def test_auto_tag_schreibt_nie_in_wav_oder_aac(monkeypatch, tmp_path, endung):
+    """Solche Dateien zählen jetzt als Musik, also fragt das Auto-Tagging für sie
+    nach. Künstler und Album stehen dann in der Bibliothek, ein Cover liegt daneben:
+    in die Datei selbst schreibt es weiter nur bei MP3."""
+    datei = tmp_path / ("lied" + endung)
+    datei.write_bytes(b"ton" * 700)
+    e = {"name": datei.name, "kuenstler": "K", "track": "T", "album": "A"}
+    monkeypatch.setattr(app, "_geladen", {"abc|q": e})
+    monkeypatch.setattr(app, "_pfad_zu_key", lambda k: str(datei))
+    monkeypatch.setattr(app, "_cover_sidecar", lambda k: str(tmp_path / "bild" / "abc.jpg"))
+    monkeypatch.setattr(app, "_geladen_speichern", lambda: None)
+    monkeypatch.setattr(app.subprocess, "run", lambda *a, **k: pytest.fail("kein ffmpeg an dieser Datei"))
+    app._tags_in_datei("abc|q", e)
+    app._cover_in_datei("abc|q", e, b"bild")
+    assert datei.read_bytes() == b"ton" * 700
+    assert (tmp_path / "bild" / "abc.jpg").read_bytes() == b"bild"
 
 
 def test_gegenprobe_endungsliste_wird_gefunden():

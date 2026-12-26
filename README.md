@@ -185,7 +185,7 @@ Wer noch eine ältere, unsignierte Fassung hat: einfach die aktuelle aus den
 
 Das Selbst-Update tauscht nur eine exe mit gültiger Signatur desselben Herausgebers wie
 die laufende. Eine selbst gebaute, unsignierte exe aktualisiert sich darum nicht selbst und
-lädt dafür auch keine neue Fassung herunter.
+lädt dafür auch keine neue Fassung herunter; gibt es eine, sagt sie das höchstens einmal am Tag.
 
 ### Der Quellstart-Weg (ohne exe)
 

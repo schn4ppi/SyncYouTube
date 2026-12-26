@@ -202,6 +202,8 @@ def _signier_attrappe(br, monkeypatch, *, token, signiert_ok=True):
     monkeypatch.setattr(br.signieren, "signiere",
                         lambda *d, **kw: "signiert" if token else "kein_zertifikat", raising=False)
     monkeypatch.setattr(br.signieren, "signiere_pflicht", pflicht, raising=False)
+    # Die echte Prüfung ruft Sperrlisten ab: im Test nie. Einzelne Tests ersetzen sie.
+    monkeypatch.setattr(br.update, "signatur_pruefen", lambda neu, laufend: (True, ""))
     return signiert
 
 
@@ -285,6 +287,47 @@ def test_mit_token_signiert_und_kopiert(br, monkeypatch, tmp_path):
     br.main()
     assert signiert == [str(exe)]
     assert sorted(os.listdir(oben)) == ["SyncYouTube.exe", "SyncYouTube.exe.sha256"]
+
+
+# ------------------------------------------ die fertige exe, geprüft wie beim Nutzer
+# Entscheid 27.10.2026: Nach dem Signieren läuft dieselbe Prüfung, mit der das
+# Selbst-Update jede neue exe annimmt oder verwirft. Fiele sie erst beim Nutzer
+# durch, bliebe jede Installation still auf der alten Fassung stehen.
+
+def test_fertige_exe_wird_gegen_die_letzte_veroeffentlichte_geprueft(br, monkeypatch, tmp_path):
+    _signier_attrappe(br, monkeypatch, token=True)
+    _aufrufe, exe, oben = _bau_umgebung(br, monkeypatch, tmp_path, ["build_release.py"])
+    (oben / "SyncYouTube.exe").write_bytes(b"MZ alt")
+    gefragt = []
+    monkeypatch.setattr(br.update, "signatur_pruefen", lambda neu, laufend: gefragt.append(
+        (neu, laufend, (oben / "SyncYouTube.exe").read_bytes())) or (True, ""))
+    br.main()
+    assert gefragt == [(str(exe), str(oben / "SyncYouTube.exe"), b"MZ alt")], "vor dem Kopieren"
+    assert (oben / "SyncYouTube.exe").read_bytes() == b"MZ"
+
+
+@pytest.mark.parametrize("argv", [["build_release.py"], ["build_release.py", "--nur-signieren"]])
+def test_verwirft_das_selbst_update_die_exe_landet_nichts_oben(br, monkeypatch, tmp_path, argv):
+    _signier_attrappe(br, monkeypatch, token=True)
+    _aufrufe, exe, oben = _bau_umgebung(br, monkeypatch, tmp_path, argv)
+    (oben / "SyncYouTube.exe").write_bytes(b"MZ alt")
+    monkeypatch.setattr(br.update, "signatur_pruefen", lambda neu, laufend: (False, "anderer Aussteller: B statt A"))
+    with pytest.raises(SystemExit) as abbruch:
+        br.main()
+    meldung = str(abbruch.value)
+    assert "[FEHLER]" in meldung and "Selbst-Update" in meldung and "anderer Aussteller: B statt A" in meldung
+    assert (oben / "SyncYouTube.exe").read_bytes() == b"MZ alt", "die alte bleibt liegen"
+    assert not os.path.exists(str(exe) + ".sha256")
+
+
+def test_ohne_fruehere_exe_wird_die_neue_an_sich_selbst_geprueft(br, monkeypatch, tmp_path):
+    """Frischer Klon: kein Vergleich möglich, gültig signiert muss sie trotzdem sein."""
+    _signier_attrappe(br, monkeypatch, token=True)
+    _aufrufe, exe, _oben = _bau_umgebung(br, monkeypatch, tmp_path, ["build_release.py"])
+    gefragt = []
+    monkeypatch.setattr(br.update, "signatur_pruefen", lambda neu, laufend: gefragt.append((neu, laufend)) or (True, ""))
+    br.main()
+    assert gefragt == [(str(exe), str(exe))]
 
 
 # ------------------------------------------ Schnittstelle zu signieren.py anderer Programme

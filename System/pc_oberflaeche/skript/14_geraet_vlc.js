@@ -14,8 +14,7 @@ let vlcTimer=null, vlcEndeFuer='', vlcRateLetzte=1;
 function vlcAktiv(){
   if(plGeraet!=='vlc')return false;
   const x=libFind(aktKey()); if(!x)return false;
-  const istAudio=x.dateiart?x.dateiart==='audio':((x.kategorie==='MP3')||(!x.vcodec&&x.acodec));
-  return istAudio||!!window.pywebview;
+  return istAudioTitel(x)||!!window.pywebview;
 }
 /* Hülle (Befund 24.09.): das Video-Panel VOR jedem VLC-Start beim Server
    (neu) anmelden. Die Hülle meldete es nur einmal; nach jedem Selbst-Neustart
@@ -143,7 +142,7 @@ function huelleVideoRect(s){
   const pw=window.pywebview&&window.pywebview.api;
   if(!pw||!pw.video_rect)return;
   const x=libFind(aktKey());
-  const video=x&&(x.dateiart?x.dateiart!=='audio':(x.kategorie!=='MP3'));
+  const video=x&&!istAudioTitel(x);
   const wrap=document.querySelector('#pl-media .pl-vizwrap');
   const an=!!(vlcAktiv()&&video&&wrap&&s&&s.verfuegbar&&s.zustand!=='aus');
   let sig='aus', args=[0,0,0,0,false];

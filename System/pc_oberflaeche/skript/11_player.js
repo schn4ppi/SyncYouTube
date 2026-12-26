@@ -892,7 +892,7 @@ function plTitelEnde(ev){
   }
   playerAdvance(d);
 }
-function xfIstAudio(key){const x=libFind(key); return !!(x&&x.vorhanden&&((x.kategorie==='MP3')||(!x.vcodec&&x.acodec)));}
+function xfIstAudio(key){const x=libFind(key); return !!(x&&x.vorhanden&&istAudioTitel(x));}
 function starteCrossfade(cur, restSek){
   const ni=xfNaechsterIndex(cur); if(ni<0)return;
   const key=playerState.queue[ni]; if(!xfIstAudio(key))return;    // nur Audio in Audio überblenden

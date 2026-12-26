@@ -556,7 +556,6 @@ function tvReihenFuer(){
   const f=tvFilmReihen||{weiterschauen:[],top:[],neu:[],genres:{}};
   const lib=(typeof libdaten!=='undefined'&&libdaten)||[];
   const da=lib.filter(x=>x.vorhanden);
-  const audio=x=>x.dateiart?x.dateiart==='audio':(x.kategorie==='MP3');
   const zuletzt=[...da].filter(x=>x.last_play).sort((a,b)=>b.last_play-a.last_play);
   const meist=[...da].filter(x=>x.plays).sort((a,b)=>b.plays-a.plays);
   const neuste=[...da].sort((a,b)=>(b.ts||0)-(a.ts||0));
@@ -596,12 +595,12 @@ function tvReihenFuer(){
   if(tvTab==='herz')return [tvFilmReihe('🎞 Meine Liste',f.merkliste),
     tvWunschReihe('⏳ Meine Wünsche',tvWuensche||[]),
     tvTitelReihe('❤ Lieblingssongs',da.filter(x=>x.herz))];
-  if(tvTab==='yt')return [tvTitelReihe('Zuletzt geladen',neuste.filter(x=>!audio(x)).slice(0,20)),
-    tvTitelReihe('Zuletzt gespielt',zuletzt.filter(x=>!audio(x)).slice(0,20)),
-    tvTitelReihe('Meistgespielt',meist.filter(x=>!audio(x)).slice(0,20))];
-  if(tvTab==='musik')return [tvTitelReihe('❤ Lieblingssongs',da.filter(x=>x.herz&&audio(x))),
-    tvTitelReihe('Meistgespielt',meist.filter(audio).slice(0,20)),
-    tvTitelReihe('Zuletzt gespielt',zuletzt.filter(audio).slice(0,20))];
+  if(tvTab==='yt')return [tvTitelReihe('Zuletzt geladen',neuste.filter(x=>!istAudioTitel(x)).slice(0,20)),
+    tvTitelReihe('Zuletzt gespielt',zuletzt.filter(x=>!istAudioTitel(x)).slice(0,20)),
+    tvTitelReihe('Meistgespielt',meist.filter(x=>!istAudioTitel(x)).slice(0,20))];
+  if(tvTab==='musik')return [tvTitelReihe('❤ Lieblingssongs',da.filter(x=>x.herz&&istAudioTitel(x))),
+    tvTitelReihe('Meistgespielt',meist.filter(istAudioTitel).slice(0,20)),
+    tvTitelReihe('Zuletzt gespielt',zuletzt.filter(istAudioTitel).slice(0,20))];
   if(tvTab==='suche'){
     const q=(document.getElementById('tv-suche')||{value:''}).value.trim().toLowerCase();
     if(!q)return [];

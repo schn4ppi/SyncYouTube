@@ -25,10 +25,7 @@ function renderPlayerMedia(){
   if(!uebernahme)xfAbbrechen();                        // normaler Wechsel -> evtl. laufenden Fade verwerfen
   const src='/media?id='+encodeURIComponent(k);
   try{api('/api/played',{id:k});}catch(e){}
-  // Nach der WIRKLICH servierten Datei entscheiden (dateiart vom Server):
-  // fehlt das Video und es gibt nur die MP3, gehört die Audio-Ansicht
-  // (Cover+Visualizer) her — statt schwarzem Video-Element (14.07.).
-  const istAudio=x.dateiart?x.dateiart==='audio':((x.kategorie==='MP3')||(!x.vcodec&&x.acodec));
+  const istAudio=istAudioTitel(x);
   // Der Besitzer 05.08.: „warum öffnet sich ein neues Fenster mit VLC?" — im BROWSER
   // kann VLC sein Bild nicht einbetten (kein Fenster-Handle über Webseiten).
   // Darum spielt ein VIDEO ohne Hülle im Browser-Element (eingebettet, wie

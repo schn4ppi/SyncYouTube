@@ -162,10 +162,10 @@ def _modul_js():
     return medien_session.MEDIEN_JS
 
 
-# Die zentralen Helfer der PC-Oberfläche (Gesamtprüfung O3): Server-Ruf und
-# Browser-Speicher. Wer Seitenfunktionen ausschneidet, die sie rufen, bindet
+# Die zentralen Helfer der PC-Oberfläche (Gesamtprüfung O3): Server-Ruf,
+# Browser-Speicher und die eine Audio-Prüfung. Wer Seitenfunktionen ausschneidet, die sie rufen, bindet
 # sie mit _pc_helfer() ein; _lauf prüft das vorher (_helfer_wache).
-PC_HELFER = ("apiFehlertext", "api", "lsLesen", "lsSchreiben", "lsWeg")
+PC_HELFER = ("apiFehlertext", "api", "lsLesen", "lsSchreiben", "lsWeg", "istAudioTitel")
 
 
 def _pc_helfer():

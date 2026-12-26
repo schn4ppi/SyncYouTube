@@ -64,7 +64,7 @@ from links import (  # noqa: F401
     _plausible_id, _video_id, ist_einzelvideo, ist_youtube_link,
     link_deuten, link_zeilen)
 from musik_einstufung import (  # noqa: F401
-    AUDIO_EXT, AUDIO_EXT_OHNE_AAC, AUDIO_EXT_OHNE_WAV_AAC, MUSIKVIDEO_EXT,
+    AUDIO_EXT, MUSIKVIDEO_EXT,
     VIDEO_EXT, _ANHAENGSEL, _KEIN_LIED, _LIED_MAXDAUER,
     _TITEL_MUELL, _ist_live_titel, _ist_musik, _ist_musik_muster,
     _kanal_nummern, _kat_aus_name, _musik_grad, _musik_grade,
@@ -245,6 +245,7 @@ STANDARD_CONFIG = {
     "untertitel_sprachen": [],      # leer = die Vorauswahl der Oberfläche
     "wiedergabe": {},               # Wiedergabe-Regeln (Untertitel-Größe/-Stil, je Titel)
     "wg_sub_migriert": False,       # Untertitel-Altlast einmalig geräumt?
+    "update_hinweis_tag": "",       # letzter Tag mit der Notiz „lässt sich nicht selbst einspielen“
     # Stand der ausgelieferten Vorgaben. Wird VORGABEN_STAND hochgezählt, zieht
     # `_vorgaben_nachziehen` die neuen Werte EINMALIG auch in eine bestehende
     # config.json nach — sonst erreicht eine Entscheidung nur Neuinstallationen,
@@ -3352,10 +3353,9 @@ def _smtc_titel(key):
 
 
 def _smtc_log(text):
-    """Konsole, Protokoll (Stufe WARNING) und dauerhafter Fehlerkanal
-    (yt_fehler.jsonl). Die Brücke meldet jeden Text nur einmal."""
+    """Konsole und Protokoll (Stufe WARNING). Nicht in yt_fehler.jsonl: der
+    gehört den Downloads. Die Brücke meldet jeden Text nur einmal."""
     _sag("Windows-Medienanmeldung: " + text, logging.WARNING)
-    fehler_merken("", text, "smtc")
 
 
 def _vlc_laedt():
@@ -6283,7 +6283,7 @@ def db_statistik():
         k = e.get("kategorie")
         if not k:                     # Altbestand ohne Kategorie -> aus Endung raten
             name = (e.get("name") or "").lower()
-            k = "MP3" if name.endswith(musik_einstufung.AUDIO_EXT_OHNE_WAV_AAC) else "Video"
+            k = "MP3" if name.endswith(musik_einstufung.AUDIO_EXT) else "Video"
         kat[k] = kat.get(k, 0) + 1
     return {"gesamt": len(_geladen), "kategorien": kat}
 
@@ -7268,8 +7268,8 @@ COOKIE_CODE = "syncyt_code"
 # Token-Cookie öffnet, setzt es mit voller Laufzeit neu (Abnahme 25.09.2026;
 # vorher lief es 400 Tage nach der Kopplung ab). Ein gekoppelter Fernseher, der
 # wenigstens alle 400 Tage einmal öffnet, koppelt also nie neu. Der Code hält
-# 30 Tage ab der Eingabe, ohne Verlängerung: ein Handy mit Code gibt ihn danach
-# neu ein (offene Frage an den Besitzer, ob er länger halten soll).
+# genauso 30 Tage ab dem letzten Öffnen (Entscheid 27.10.2026): neu eingeben
+# muss ihn nur, wer einen Monat nicht da war oder wenn er erneuert wurde.
 COOKIE_DAUER = {COOKIE_GERAET: 400 * 24 * 3600, COOKIE_CODE: 30 * 24 * 3600}
 VERLAENGERN_SEITEN = ("/", "/index.html", "/m")
 _COOKIE_WERT = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -7909,11 +7909,11 @@ class Handler(BaseHTTPRequestHandler):
                 _bremse_erfolg(ip)
             else:
                 _bremse_fehlversuch(ip)
+        seite = pfad in VERLAENGERN_SEITEN and self.command in ("GET", "HEAD")
         if tok:                                      # gleitend: nur Seiten, nie die API
-            seite = pfad in VERLAENGERN_SEITEN and self.command in ("GET", "HEAD")
             self._keks_merken(COOKIE_GERAET, tok, tok_quelle, bool(profil), verlaengern=seite)
         if code and not profil:
-            self._keks_merken(COOKIE_CODE, code, code_quelle, bool(code_ok))
+            self._keks_merken(COOKIE_CODE, code, code_quelle, bool(code_ok), verlaengern=seite)
         self._zugang_aus_adresse = bool((profil and tok_quelle == "adresse")
                                         or (code_ok and code_quelle == "adresse"))
         return ok or frei
@@ -9143,14 +9143,20 @@ def _sag(text, stufe=logging.INFO):
         pass
 
 
-def update_lauf(icon=None):
+def update_lauf(icon=None, auto=False):
     """Update suchen, verifiziert laden, tauschen, neu starten (Release-Standard).
     Meldet den Ausgang best-effort als Tray-Notiz + Log. Im Quellcode-Modus
-    (nicht gefroren) bewusst deaktiviert — dort aktualisiert git."""
-    def melde(text):
+    (nicht gefroren) bewusst deaktiviert — dort aktualisiert git.
+
+    Eine nicht signierte exe (etwa selbst gebaut) kann sich nicht aktualisieren.
+    Das steht fest, bevor etwas geladen wird, und gibt darum EINE Notiz statt
+    „lade herunter …“ und „fehlgeschlagen“. `auto` = der tägliche Lauf im
+    Hintergrund: dann höchstens eine am Tag, auch über Programmstarts hinweg;
+    wer im Tray selbst nachsieht, bekommt immer eine Antwort."""
+    def melde(text, notiz=True):
         _sag("Update: " + text)
         try:
-            if icon:
+            if icon and notiz:
                 icon.notify(text, "SyncYouTube")
         except Exception:                            # noqa: BLE001 — Notiz ist nur Komfort
             pass
@@ -9172,6 +9178,19 @@ def update_lauf(icon=None):
                 melde("Das neueste Release enthält keine passende exe — nichts getauscht.")
             else:
                 melde(f"Schon aktuell (v{__version__}).")
+            return
+        wer, grund = update.laufende_signatur(exe)
+        if not wer:
+            heute = time.strftime("%Y-%m-%d")
+            schon = auto and CFG.get("update_hinweis_tag") == heute
+            melde(f"v{info['version']} ist da, lässt sich hier aber nicht selbst einspielen: {grund}. "
+                  "Bitte von GitHub laden.", notiz=not schon)
+            if auto and not schon:
+                CFG["update_hinweis_tag"] = heute
+                try:
+                    _cfg_speichern()
+                except OSError:                      # nur der Merker: sonst käme doch eine zweite Notiz
+                    pass
             return
         melde(f"Neue Version v{info['version']} — lade herunter …")
         neu = update.download_exe(info, os.path.dirname(exe))
@@ -9205,7 +9224,7 @@ def _update_hintergrund():
                 wartezeit = 1800                     # beschäftigt — später nochmal
             else:
                 try:
-                    update_lauf(_tray_ref[0] if _tray_ref else None)
+                    update_lauf(_tray_ref[0] if _tray_ref else None, auto=True)
                 except Exception:                    # noqa: BLE001
                     pass
         time.sleep(wartezeit)
@@ -9260,10 +9279,9 @@ def _tray_icon(url):
 
 
 def _kennung_log(text):
-    """Konsole, Protokoll (Stufe WARNING) und dauerhafter Fehlerkanal
-    (yt_fehler.jsonl). windows_kennung meldet nur Probleme."""
+    """Konsole und Protokoll (Stufe WARNING), nicht in yt_fehler.jsonl (wie
+    _smtc_log). windows_kennung meldet nur Probleme."""
     _sag(text, logging.WARNING)
-    fehler_merken("", text, "kennung")
 
 
 def main():

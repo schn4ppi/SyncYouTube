@@ -83,9 +83,10 @@ def test_ohne_einrichten_schreibt_sag_keine_datei(tmp_path, capsys):
     assert not any(isinstance(h, logging.FileHandler) for h in eigene), eigene
 
 
-def test_sonderwege_schreiben_ins_protokoll_und_in_den_fehlerkanal(protokoll, monkeypatch, tmp_path):
-    """_smtc_log und _kennung_log melden Probleme: jetzt auch im Protokoll
-    (Stufe WARNING); der Eintrag im Fehlerkanal yt_fehler.jsonl bleibt."""
+def test_sonderwege_schreiben_nur_ins_protokoll(protokoll, monkeypatch, tmp_path):
+    """_smtc_log und _kennung_log melden Probleme im Protokoll (Stufe WARNING).
+    Der Fehlerkanal yt_fehler.jsonl gehört den Downloads (Entscheid 27.10.2026):
+    dort verdrängten Meldungen über Medientasten die Zeilen, nach denen man sucht."""
     kanal = tmp_path / "yt_fehler.jsonl"
     monkeypatch.setattr(app, "FEHLER_LOG", str(kanal))
     app._smtc_log("pywinrt fehlt")
@@ -93,8 +94,7 @@ def test_sonderwege_schreiben_ins_protokoll_und_in_den_fehlerkanal(protokoll, mo
     z = _zeilen(protokoll)
     assert z[0].endswith(" WARNING Windows-Medienanmeldung: pywinrt fehlt"), z
     assert z[1].endswith(" WARNING Kennung nicht gesetzt"), z
-    kanal_text = kanal.read_text(encoding="utf-8")
-    assert '"art": "smtc"' in kanal_text and '"art": "kennung"' in kanal_text
+    assert not kanal.exists()
 
 
 def test_main_richtet_das_protokoll_als_erstes_ein(monkeypatch):

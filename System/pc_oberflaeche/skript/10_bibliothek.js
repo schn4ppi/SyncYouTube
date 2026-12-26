@@ -353,8 +353,7 @@ function musikBekannt(){return (libdaten||[]).some(x=>x.musik);}
 function artPasst(x){
   if(playArt==='alle')return true;
   if(playArt==='songs')return !musikBekannt()||(!!x.musik&&x.musik!=='nein');
-  const audio=x.dateiart?x.dateiart==='audio':(x.kategorie==='MP3');
-  return playArt==='mp3'?audio:!audio;
+  return istAudioTitel(x)===(playArt==='mp3');
 }
 function shuffleToggle(){playShuffle=!playShuffle;
   lsSchreiben('ytdl_shuffle',playShuffle?'1':'0');
@@ -735,12 +734,8 @@ async function libEnrich(btn){
 }
 function ytdatum(d){if(!d||d.length!==8)return'';return d.slice(6,8)+'.'+d.slice(4,6)+'.'+d.slice(0,4);}
 function technikText(x){
-  // Nach der WIRKLICH servierten Datei entscheiden (dateiart vom Server):
-  // fehlt das Video und es gibt nur die MP3, gehört die Audio-Ansicht
-  // (Cover+Visualizer) her — statt schwarzem Video-Element (14.07.).
-  const istAudio=x.dateiart?x.dateiart==='audio':((x.kategorie==='MP3')||(!x.vcodec&&x.acodec));
   const p=[];
-  if(istAudio){
+  if(istAudioTitel(x)){
     if(x.acodec)p.push(x.acodec.toUpperCase());
     if(x.abr)p.push(x.abr+' kbps');
     if(x.asr)p.push(Math.round(x.asr/1000)+' kHz');
@@ -927,8 +922,7 @@ async function autotagAlle(){
 }
 // Symbol für die Art des Titels: 🎵 Musik/MP3, 🎬 hochauflösend, 🎥 normales Video.
 function katIcon(x){
-  const audio=(x.kategorie==='MP3')||(!x.vcodec&&x.acodec);
-  if(audio)return '🎵';
+  if(istAudioTitel(x))return '🎵';
   if((x.hoehe||0)>=2160||x.kategorie==='4K+')return '🎬';
   return '🎥';
 }

@@ -40,8 +40,84 @@ def _update_takt(monkeypatch, runden=2):
     monkeypatch.setattr(app, "time", uhr)
     monkeypatch.setitem(app.CFG, "auto_update", True)
     monkeypatch.setattr(app.update, "frozen_exe", lambda: r"C:\Programm\SyncYouTube.exe")
-    monkeypatch.setattr(app, "update_lauf", lambda icon=None: rufe.append("update"))
+    monkeypatch.setattr(app, "update_lauf", lambda icon=None, auto=False: rufe.append("update"))
     return schlaf, rufe
+
+
+class _Tray:
+    def __init__(self):
+        self.notizen = []
+
+    def notify(self, text, titel):
+        self.notizen.append(text)
+
+
+def _unsigniert(monkeypatch, tag="2026-12-26"):
+    """Eine selbst gebaute exe, und bei GitHub liegt eine neuere Fassung."""
+    zeilen, gespeichert = [], []
+    uhr = types.SimpleNamespace(strftime=lambda f: tag if f == "%Y-%m-%d" else time.strftime(f))
+    monkeypatch.setattr(app, "time", uhr)
+    monkeypatch.setitem(app.CFG, "update_hinweis_tag", "")
+    monkeypatch.setattr(app, "_cfg_speichern", lambda: gespeichert.append(app.CFG["update_hinweis_tag"]))
+    monkeypatch.setattr(app, "_sag", lambda text, stufe=None: zeilen.append(text))
+    monkeypatch.setattr(app.update, "frozen_exe", lambda: r"C:\Programm\SyncYouTube.exe")
+    monkeypatch.setattr(app.update, "laufende_signatur", lambda exe: (None, "die laufende exe ist nicht gültig signiert"))
+    monkeypatch.setattr(app.update, "check_release", lambda v: {"available": True, "version": "9.9.9"})
+    monkeypatch.setattr(app.update, "download_exe", lambda *a, **k: pytest.fail("lädt nie"))
+    return zeilen, gespeichert
+
+
+def test_unsignierte_exe_meldet_sich_einmal_am_tag(monkeypatch):
+    """Vorher kamen zwei Notizen je Lauf („lade herunter …“, dann „fehlgeschlagen“),
+    und jeder Programmstart fing von vorn an (Entscheid 27.10.2026)."""
+    zeilen, gespeichert = _unsigniert(monkeypatch)
+    tray = _Tray()
+    app.update_lauf(tray, auto=True)
+    app.update_lauf(tray, auto=True)                 # zweiter Programmstart am selben Tag
+    assert len(tray.notizen) == 1, tray.notizen
+    assert "9.9.9" in tray.notizen[0] and "nicht gültig signiert" in tray.notizen[0]
+    assert "lade herunter" not in " ".join(zeilen)
+    assert len(zeilen) == 2, "im Protokoll steht jeder Lauf"
+    assert gespeichert == ["2026-12-26"], "der Tag übersteht den Neustart"
+
+
+def test_unsignierte_exe_meldet_sich_am_naechsten_tag_wieder(monkeypatch):
+    _unsigniert(monkeypatch)
+    app.CFG["update_hinweis_tag"] = "2026-12-25"
+    tray = _Tray()
+    app.update_lauf(tray, auto=True)
+    assert len(tray.notizen) == 1
+
+
+def test_gesperrte_einstellungen_geben_keine_zweite_notiz(monkeypatch):
+    _unsigniert(monkeypatch)
+
+    def gesperrt():
+        raise OSError("config.json ließ sich nicht schreiben")
+    monkeypatch.setattr(app, "_cfg_speichern", gesperrt)
+    tray = _Tray()
+    app.update_lauf(tray, auto=True)
+    assert len(tray.notizen) == 1 and "fehlgeschlagen" not in tray.notizen[0]
+
+
+def test_nach_updates_suchen_antwortet_immer(monkeypatch):
+    """Wer im Tray selbst nachsieht, bekommt eine Antwort, auch beim zweiten Mal."""
+    _unsigniert(monkeypatch)
+    tray = _Tray()
+    app.update_lauf(tray, auto=True)
+    app.update_lauf(tray)
+    app.update_lauf(tray)
+    assert len(tray.notizen) == 3
+
+
+def test_hintergrund_sagt_dass_er_von_selbst_laeuft(monkeypatch):
+    _schlaf, _rufe = _update_takt(monkeypatch)
+    monkeypatch.setattr(app, "_code_leerlauf", lambda: True)
+    gerufen = []
+    monkeypatch.setattr(app, "update_lauf", lambda icon=None, auto=False: gerufen.append(auto))
+    with pytest.raises(_Stopp):
+        app._update_hintergrund()
+    assert gerufen == [True]
 
 
 def test_auto_update_wartet_auf_vlc(monkeypatch):

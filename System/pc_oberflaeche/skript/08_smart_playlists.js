@@ -5,8 +5,8 @@ if(!Array.isArray(smartListen))smartListen=[];
 function smartSpeichern(){lsSchreiben('ytdl_smart',JSON.stringify(smartListen));}
 function smartBerechnen(rules){
   let arr=libdaten.filter(x=>x.vorhanden&&!x.blacklist);
-  if(rules.kat==='MP3')arr=arr.filter(x=>x.kategorie==='MP3'||(!x.vcodec&&x.acodec));
-  else if(rules.kat==='Video')arr=arr.filter(x=>!(x.kategorie==='MP3'||(!x.vcodec&&x.acodec)));
+  if(rules.kat==='MP3')arr=arr.filter(istAudioTitel);
+  else if(rules.kat==='Video')arr=arr.filter(x=>!istAudioTitel(x));
   if(rules.gespielt==='nie')arr=arr.filter(x=>!((x.plays||0)>0));
   else if(rules.gespielt==='ja')arr=arr.filter(x=>(x.plays||0)>0);
   if(rules.tage>0){const g=Date.now()/1000-rules.tage*86400; arr=arr.filter(x=>(x.ts||0)>=g);}

@@ -23,7 +23,10 @@ REIHENFOLGE (nicht vertauschbar):
                     Vorschrift kein winrt (Bauliste: 0 Einträge).
   2. signieren    — ueber das Signier-Skript (tools/bau_lokal.json) (EIN Zertifikat fuer die
                     alle Programme, mit RFC-3161-Zeitstempel: ohne ihn werden alle
-                    Signaturen ungueltig, sobald das Zertifikat 2027 ablaeuft)
+                    Signaturen ungueltig, sobald das Zertifikat 2027 ablaeuft).
+                    Danach prueft das Skript die fertige exe so, wie es das
+                    Selbst-Update beim Nutzer tut, gemessen an der zuletzt
+                    veroeffentlichten (sie liegt oben, bis Schritt 4 sie ersetzt).
   3. Pruefsumme   — ERST NACH dem Signieren. Die Signatur wird IN die Datei
                     geschrieben; ein vorher gebildeter SHA-256 stuende falsch in
                     den Release-Notizen und der Updater der Alt-Clients wuerde ihn
@@ -71,9 +74,12 @@ def _signier_ordner():
 
 if _signier_ordner():
     sys.path.insert(0, _signier_ordner())
+if HIER not in sys.path:
+    sys.path.insert(0, HIER)
 sys.path.insert(0, os.path.join(HIER, "tools"))
 import bau_pakete  # noqa: E402
 import signieren  # noqa: E402
+import update  # noqa: E402
 
 SPEC = os.path.join(HIER, "SyncYouTube.spec")
 GEBAUT = os.path.join(HIER, "dist", "SyncYouTube.exe")
@@ -251,6 +257,22 @@ def signieren_und_pruefen():
         sys.exit(f"[FEHLER] Signatur nicht moeglich, nichts wird veroeffentlicht: {e}")
 
 
+def selbst_update_oder_abbruch():
+    """Nimmt das Selbst-Update der Nutzer diese exe an? Dieselbe Pruefung wie dort
+    (`update.signatur_pruefen`): Aufbau des Signaturblocks, gueltige Signatur samt
+    Sperrliste, derselbe Inhaber und Aussteller wie bei der laufenden Fassung.
+    Fiele sie erst beim Nutzer durch, bliebe jede Installation still stehen, etwa
+    nach einem neuen Zertifikat eines anderen Ausstellers. Ohne fruehere exe
+    (frischer Klon) ist das Mass die neue selbst: gueltig signiert muss sie sein."""
+    vorige = os.path.join(OBEN, "SyncYouTube.exe")
+    ok, grund = update.signatur_pruefen(GEBAUT, vorige if os.path.isfile(vorige) else GEBAUT)
+    if not ok:
+        sys.exit(f"[FEHLER] Das Selbst-Update wuerde diese exe verwerfen: {grund} — nichts wird "
+                 f"veroeffentlicht. Verglichen mit {vorige}. Lag es nur an der Sperrliste, "
+                 "spaeter mit --nur-signieren wiederholen.")
+    print("      Das Selbst-Update nimmt diese exe an.")
+
+
 def pruefsumme():
     print("[3/4] Pruefsumme (nach dem Signieren, sonst stimmt sie nicht) …")
     roh = open(GEBAUT, "rb").read()
@@ -289,6 +311,7 @@ def main():
     else:
         erzeugnis_oder_abbruch()           # fail-closed auch ohne Bau (Bauliste des letzten Baus)
     signieren_und_pruefen()
+    selbst_update_oder_abbruch()
     pruefsumme()
     nach_oben()
     print("\nFertig.")

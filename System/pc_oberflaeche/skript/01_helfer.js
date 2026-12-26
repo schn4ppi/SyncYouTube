@@ -62,6 +62,12 @@ async function api(pfad,body,opt){
   if(r.ok===false&&d&&typeof d==='object'&&!d.fehler)d.fehler=apiFehlertext(r.status);
   return d;
 }
+/* Die EINE Audio-Prüfung (Entscheid 27.10.2026): Ist das ein Tontitel? Zuerst zählt
+   die Datei, die der Server wirklich ausliefert (dateiart): fehlt das Video und es
+   gibt nur noch die MP3, ist es Ton, mit Cover und Visualizer statt schwarzem Bild.
+   Ohne diese Angabe entscheiden Kategorie und Tonspur. Wächter:
+   tests/test_audio_pruefung_oberflaeche.py */
+function istAudioTitel(x){return !!x&&(x.dateiart?x.dateiart==='audio':(x.kategorie==='MP3'||!!(!x.vcodec&&x.acodec)));}
 function lsLesen(k){try{return localStorage.getItem(k);}catch(e){return null;}}
 function lsSchreiben(k,v){try{localStorage.setItem(k,v);}catch(e){}}
 function lsWeg(k){try{localStorage.removeItem(k);}catch(e){}}
