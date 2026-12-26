@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 import pytest
+from mutagen.id3 import ID3, TDRC, TXXX
 
 SYSTEM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (SYSTEM, os.path.join(SYSTEM, "tests")):
@@ -217,10 +218,36 @@ def test_mp3_mit_spitzen_behaelt_cover_und_kennung(tmp_path):
     pfad = str(tmp_path / "lied.mp3")
     ff("-i", roh, "-i", tmp_path / "c.jpg", "-map", "0", "-map", "1", "-c", "copy", "-id3v2_version", "3", pfad)
     assert app._id_tag_schreiben(pfad, "abcdefghijk")
+    # Wie yt-dlp sie schreibt; ffmpeg kürzte das Datum auf das Jahr und verschob den Link
+    tags = ID3(pfad)
+    tags.add(TDRC(encoding=3, text="20191208"))
+    tags.add(TXXX(encoding=3, desc="comment", text="https://www.youtube.com/watch?v=abcdefghijk"))
+    tags.save(pfad, v2_version=3, v1=2)
+    kopf, ende = _kennungen(pfad)
+    assert ende.startswith(b"TAG")
     assert lautheit_datei.angleichen(FFMPEG, pfad) > 6
+    assert _kennungen(pfad) == (kopf, ende), "Kennungen Byte für Byte wie vorher"
     assert [(s["codec_name"], s["disposition"]["attached_pic"]) for s in probe(pfad)["streams"]] == [
         ("mp3", 0), ("mjpeg", 1)]
     assert app._id_tag_lesen(pfad) == "abcdefghijk"
+
+
+def _kennungen(pfad):
+    with open(pfad, "rb") as f:
+        daten = f.read()
+    return daten[:lautheit_datei._tonbeginn(daten)], daten[-128:]
+
+
+@braucht_ffmpeg
+def test_uebersteuert_das_ergebnis_faengt_der_begrenzer_frueher(tmp_path, monkeypatch):
+    """Das Komprimieren danach kann Spitzen wieder anheben: Ein Video des
+    Besitzers landete bei +0,4 dBTP. Hier erzwungen durch einen zu späten Begrenzer."""
+    monkeypatch.setattr(lautheit_datei, "BEGRENZT_DBFS", 0.0)
+    pfad = mit_spitzen(tmp_path / "leise.m4a", "-c:a", "aac")
+    assert lautheit_datei.angleichen(FFMPEG, pfad) > 6
+    nachher = lautheit.messen(FFMPEG, pfad)
+    assert nachher["spitze"] <= 0, "nichts übersteuert"
+    assert nachher["lufs"] == pytest.approx(lautheit.BEZUG_LUFS, abs=0.6)
 
 
 # -------------------------------------------------------------- Vorsicht

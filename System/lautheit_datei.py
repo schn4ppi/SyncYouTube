@@ -42,7 +42,7 @@ _AAC = ("-c:a", "aac", "-b:a", "256k")
 NEU_SCHREIBEN = {".mp4": ("mp4", (*_AAC, "-movflags", "+faststart")),
                  ".m4a": ("ipod", (*_AAC, "-movflags", "+faststart")),
                  ".mkv": ("matroska", _AAC), ".webm": ("webm", ("-c:a", "libopus", "-b:a", "192k")),
-                 ".mp3": ("mp3", ("-c:a", "libmp3lame", "-q:a", "0", "-id3v2_version", "3"))}
+                 ".mp3": ("mp3", ("-c:a", "libmp3lame", "-q:a", "0", "-map", "-0:v", "-id3v2_version", "0"))}
 
 _OHNE_FENSTER = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _RUHIG = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
@@ -144,12 +144,27 @@ def mp3_verstellen(pfad, stufen):
 
 # -------------------------------------------------------- alles andere
 
-def _ton_neu_schreiben(ffmpeg, quelle, ziel, db, begrenzen, abbruch):
-    """`quelle` nach `ziel`: Ton um `db` verändert, alles übrige kopiert."""
+def _kennungen_uebernehmen(quelle, ziel):
+    """Titel, Cover, Kapitel und Links einer MP3 Byte für Byte vor den neuen Ton:
+    ffmpeg schriebe sie um (Datum nur noch als Jahr, Link in einem anderen Feld)."""
+    with os.fdopen(lautheit._geteilter_lesegriff(quelle), "rb") as f:
+        alt = f.read()
+    with open(ziel, "rb") as f:
+        neu = f.read()
+    with open(ziel, "wb") as f:
+        f.write(alt[:_tonbeginn(alt)])
+        f.write(neu[_tonbeginn(neu):])
+        if alt[-128:].startswith(b"TAG"):             # ID3v1 steht am Ende
+            f.write(alt[-128:])
+
+
+def _ton_neu_schreiben(ffmpeg, quelle, ziel, db, grenze, abbruch):
+    """`quelle` nach `ziel`: Ton um `db` verändert, alles übrige kopiert. Mit
+    `grenze` (dBFS) fängt ein Begrenzer die Spitzen dort ab."""
     form, ton = NEU_SCHREIBEN[os.path.splitext(quelle)[1].lower()]
     filter_ = f"volume={db:.2f}dB"
-    if begrenzen:
-        filter_ += f",alimiter=limit={10 ** (BEGRENZT_DBFS / 20):.4f}:level=false:latency=true"
+    if grenze is not None:
+        filter_ += f",alimiter=limit={10 ** (grenze / 20):.4f}:level=false:latency=true"
     griff = lautheit._geteilter_lesegriff(quelle)
     try:
         p = subprocess.Popen(
@@ -176,6 +191,8 @@ def _ton_neu_schreiben(ffmpeg, quelle, ziel, db, begrenzen, abbruch):
     if p.returncode:
         zeilen = fehler.decode("utf-8", "replace").strip().splitlines()
         raise NichtMoeglich("ffmpeg: " + (zeilen[-1] if zeilen else f"Fehler {p.returncode}"))
+    if form == "mp3":
+        _kennungen_uebernehmen(quelle, ziel)
 
 
 # ------------------------------------------------------------ der Ablauf
@@ -219,14 +236,19 @@ def _angleichen(ffmpeg, pfad, ersetzen, abbruch):
             mp3_verstellen(halb, stufen)
             nachher = lautheit.messen(ffmpeg, halb)
         else:
-            mehr = 0.0
+            mehr, grenze = 0.0, BEGRENZT_DBFS if begrenzen else None
             for _ in range(DURCHGAENGE):
-                _ton_neu_schreiben(ffmpeg, pfad, halb, db + mehr, begrenzen, abbruch)
+                _ton_neu_schreiben(ffmpeg, pfad, halb, db + mehr, grenze, abbruch)
                 nachher = lautheit.messen(ffmpeg, halb)
-                fehlt = vorher["lufs"] + db - nachher["lufs"] if nachher and nachher["lufs"] is not None else 0
-                if not begrenzen or abs(fehlt) < MINDEST_DB / 2:
+                if not begrenzen or not nachher or nachher["lufs"] is None:
+                    break
+                fehlt = vorher["lufs"] + db - nachher["lufs"]
+                zu_hoch = nachher["spitze"] > 0       # das Komprimieren hob die Spitzen wieder an
+                if abs(fehlt) < MINDEST_DB / 2 and not zu_hoch:
                     break
                 mehr += fehlt
+                if zu_hoch:
+                    grenze -= nachher["spitze"] - lautheit.SPITZE_DBTP
         if not nachher or nachher["lufs"] is None or (
                 abs(nachher["lufs"] - vorher["lufs"] - db) > ABWEICHUNG_DB):
             raise NichtMoeglich("das Ergebnis klang nicht wie gewollt")
