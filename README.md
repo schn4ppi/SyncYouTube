@@ -42,10 +42,17 @@ tägliche Update-Check gegen dieses GitHub-Repo, standardmäßig an und abschalt
   Einzeltitel zu Ende → automatisch der nächste Bibliotheks-Titel (Autoplay)
 - 8 Visualizer (Balken/Spiegel/Welle/Oszilloskop/Radial/Matrix/Spektrogramm), Canvas-Cover-Hintergrund
 - Übergänge: Gapless / Crossfade (0–12 s) / Automix · Equalizer
-- **Titel gleich laut** (ab Werk an, abschaltbar): Jede Datei wird einmal nach EBU R 128 gemessen,
-  neue gleich nach dem Laden, vorhandene nach und nach im Hintergrund. Beim Abspielen gilt der
-  Ausgleich ab dem ersten Ton (Bezug -18 LUFS, Spitze höchstens -1 dBTP), auch in VLC und bei
-  Übergängen. Die Dateien bleiben unverändert. Am iPhone und iPad, wo eine Webseite die
+- **Gleiche Lautstärke in der Datei** (ab Werk an, abschaltbar unter „Lautstärke in Dateien“):
+  Neue Lieder und Videos werden gleich nach dem Herunterladen auf dieselbe Lautstärke gebracht
+  (EBU R 128, Bezug -18 LUFS, Spitze höchstens -1 dBTP), in der Datei selbst und ohne zweite
+  Datei. So passt sie auch auf dem Handy, dem USB-Stick oder im Auto. Bei MP3 ändert sich nur der
+  Verstärkungswert der Tonblöcke (Stufen von 1,5 dB), der Ton wird nicht neu komprimiert; bei
+  Videos bleibt das Bild unangetastet, der Ton wird neu geschrieben (in MP4 als AAC). Schon
+  Geladenes ändert das Programm nicht
+- **Titel gleich laut** beim Abspielen (ab Werk an, abschaltbar), für alles, was nicht in der Datei
+  angeglichen ist: Jede Datei wird einmal gemessen, neue gleich nach dem Laden, vorhandene nach und
+  nach im Hintergrund. Der Ausgleich gilt ab dem ersten Ton (derselbe Bezug), auch in VLC und bei
+  Übergängen, und ändert die Dateien nicht. Am iPhone und iPad, wo eine Webseite die
   Lautstärke nicht ändern darf, spielt die Handy-Seite dafür eine ausgeglichene Kopie. Sie
   entsteht am PC im Hintergrund, höchstens 2 GB zusammen; das am längsten nicht Gehörte
   weicht zuerst

@@ -48,6 +48,7 @@ import browser_start        # Start aus der Firefox-Erweiterung (26.12.2026)
 import geo
 import heimnetz             # kommt das Handy durch die Windows-Firewall? (25.12.2026)
 import lautheit             # Lautstärke angleichen: messen, merken, Faktor (12.12.2026)
+import lautheit_datei       # Lautstärke gleich nach dem Laden in die Datei schreiben (26.12.2026)
 import lautheitskopien      # ausgeglichene Kopien für iPhone und iPad (25.12.2026)
 import links                # reine Link-Deutung (Gesamtprüfung Y2); die App ruft links.X
 import medien_smtc          # Windows-Medienanmeldung des VLC-Motors (pywinrt erst bei Bedarf)
@@ -218,6 +219,7 @@ STANDARD_CONFIG = {
     "geo_wireguard_ordner": "",     # Ordner mit WireGuard-.conf (z.B. ProtonVPN Free)
     "unterordner": True,            # nach Kategorie einsortieren (MP3 / 4K+ / Video)
     "metadaten": True,              # Titel/Autor/Datum in die Datei schreiben
+    "lautheit_in_datei": True,      # Neues gleich nach dem Laden angleichen, in der Datei selbst (26.12.2026)
     "fehler_ausblenden_min": 5,     # Fehler-Einträge nach so vielen Minuten aus der Queue nehmen (0 = nie)
     "sponsorblock": "",             # "" = aus | "sponsor" = nur Werbung | "alle" = Werbung+Intro/Outro/… rausschneiden
     "fernsteuerung": False,         # Handy-Fernsteuerung im Heim-WLAN erlauben (Standard AUS = nur 127.0.0.1)
@@ -1674,6 +1676,24 @@ def lautheit_kopie(key):
     pfad = _pfad_zu_key(key)
     kopie, laeuft = _lautheitskopien.bitten(pfad) if pfad else (None, False)
     return {"id": key, "db": _lautheit.db(pfad) if pfad else None, "kopie": kopie, "laeuft": laeuft}
+
+
+def lautheit_in_datei(item):
+    """Frisch Geladenes in der Datei selbst angleichen, damit es auch auf dem
+    Handy oder im Auto passt. Scheitert das, bleibt die Datei wie geladen und
+    der Download gilt trotzdem; beim Abspielen gleicht die App ihn weiter an."""
+    pfad, ffmpeg = item.get("datei"), _ffmpeg_exe()
+    if not (CFG.get("lautheit_in_datei", True) and ffmpeg and pfad and os.path.isfile(pfad)):
+        return
+    item["phase"] = "Lautstärke"
+    Q.speichern()
+    try:
+        lautheit_datei.angleichen(ffmpeg, pfad, ersetzen=_medien_ersetzen,
+                                  abbruch=lambda: item["id"] in Q.abbrueche)
+    except lautheit_datei.Abgebrochen:
+        raise AbbruchError() from None
+    except Exception as e:                           # noqa: BLE001 — nie einen fertigen Download verlieren
+        _sag(f"Lautstärke von „{os.path.basename(pfad)}“ nicht angeglichen: {e}", logging.WARNING)
 
 
 def lautheit_nach_download(item):
@@ -6680,6 +6700,8 @@ def _download_lauf(item, erzwingen=False, mit_cookies=True, extra_opts=None, geo
         rd = (info or {}).get("requested_downloads") or []
         if rd:
             item["datei"] = rd[0].get("filepath") or ""
+        # Vor allem anderen: Größe, Tonart und Fingerabdruck gelten dem fertigen Stand.
+        lautheit_in_datei(item)
         # Codec/Qualität aus der fertigen Datei lesen (fürs Bibliotheks-Feld)
         tech = _technik(item["datei"])
         item["vcodec"] = tech.get("vcodec", "")
@@ -8995,6 +9017,8 @@ class Handler(BaseHTTPRequestHandler):
                 CFG["auto_umbenennen"] = daten["auto_umbenennen"]
             if isinstance(daten.get("metadaten"), bool):
                 CFG["metadaten"] = daten["metadaten"]
+            if isinstance(daten.get("lautheit_in_datei"), bool):
+                CFG["lautheit_in_datei"] = daten["lautheit_in_datei"]
             if isinstance(daten.get("fehler_ausblenden_min"), (int, float)):
                 CFG["fehler_ausblenden_min"] = max(0, min(120, int(daten["fehler_ausblenden_min"])))
             if daten.get("sponsorblock") in ("", "sponsor", "alle"):

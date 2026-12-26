@@ -68,6 +68,7 @@
 # 12.12.2026: Lautstärke angleichen (messen, merken, Faktor).
 !System/lautheit.py
 # 25.12.2026: ausgeglichene Kopien für iPhone und iPad.
+!System/lautheit_datei.py
 !System/lautheitskopien.py
 !System/vpn.py
 # 25.12.2026: Erinnerung an gelöschte und entfernte Titel (nur Logik; die Liste

@@ -111,6 +111,7 @@ async function configSpeichern(){
       ziel_ordner:document.getElementById('cfg_ziel').value,
       unterordner:document.getElementById('cfg_ordner').value==='1',
       metadaten:document.getElementById('cfg_meta').value==='1',
+      lautheit_in_datei:document.getElementById('cfg_laut').value==='1',
       cookies_browser:document.getElementById('cfg_browser').value,
       abrufweg:document.getElementById('cfg_abrufweg').value,
       parallel:parseInt(document.getElementById('cfg_parallel').value,10),

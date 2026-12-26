@@ -238,6 +238,7 @@ function configFuellen(){
   document.getElementById('cfg_ziel').value=daten.config.ziel_ordner||daten.ziel;
   document.getElementById('cfg_ordner').value=daten.config.unterordner?'1':'0';
   document.getElementById('cfg_meta').value=daten.config.metadaten?'1':'0';
+  document.getElementById('cfg_laut').value=daten.config.lautheit_in_datei?'1':'0';
   document.getElementById('cfg_browser').value=daten.config.cookies_browser;
   document.getElementById('cfg_abrufweg').value=daten.config.abrufweg||'auto';
   document.getElementById('cfg_parallel').value=daten.config.parallel;
