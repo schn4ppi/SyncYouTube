@@ -7,8 +7,8 @@ True Peak) und das Ergebnis mit Größe und Änderungszeit gemerkt. Beim Abspiel
 wird nur noch gerechnet, der Faktor steht also vor dem ersten Ton fest. Die
 Musikdateien werden ausschließlich gelesen.
 
-Bezug -18 LUFS, derselbe wie in SyncFindus, damit beide Programme gleich laut
-klingen. Verstärkt wird nur, bis die Spitze -1 dBTP erreicht.
+Bezug -14 LUFS, so laut wie Spotify und YouTube (Entscheid des Besitzers,
+26.12.2026; bis 1.4.9 waren es -18 wie in SyncFindus). Verstärkt wird nur, bis die Spitze -1 dBTP erreicht.
 
 Reine Logik samt ffmpeg-Aufruf; kennt weder Bibliothek noch Oberfläche und
 importiert youtube_app nie."""
@@ -22,7 +22,7 @@ import time
 
 import json_ablage as ablage
 
-BEZUG_LUFS = -18.0
+BEZUG_LUFS = -14.0
 SPITZE_DBTP = -1.0
 MAX_DB = 24.0                       # Grenzen für Verstärkung und Stille wie in SyncFindus
 STILLE_LUFS = -60.0                 # leiser ist Stille: nichts zu verstärken

@@ -9,13 +9,17 @@ Der neue Stand entsteht als halbe Datei daneben, wird nachgemessen und ersetzt
 erst dann das Original.
 
 MP3: Jeder Tonblock trägt einen Verstärkungswert (global_gain) in Stufen von
-rund 1,5 dB. Nur der wird verstellt, der Ton wird nicht neu komprimiert; die
-Gegenrichtung stellt die Datei Byte für Byte wieder her.
+rund 1,5 dB. Nur der wird verstellt, der Ton wird nicht neu komprimiert.
 Alles andere: Bild, Cover, Untertitel und Kapitel werden kopiert, nur der Ton
 wird neu geschrieben, in MP4 als AAC, weil das jedes Handy abspielt.
+Leise mit lauten Spitzen: Ein Begrenzer fängt die Spitzen ab, damit auch
+solche Titel den gemeinsamen Wert erreichen (Besitzer: „für alles angeglichen“).
+Beim Abspielen geht das nicht, dort bleiben sie leiser. Nur dafür wird auch
+eine MP3 neu komprimiert.
 
-Der Bezug ist derselbe wie in lautheit.py. Eine angeglichene Datei hat danach
-rund 0 dB Abstand, die App regelt beim Abspielen also nichts doppelt.
+Der Bezug ist derselbe wie in lautheit.py: -14 LUFS im Mittel über den Titel.
+Eine angeglichene Datei hat danach rund 0 dB Abstand, die App regelt beim
+Abspielen also nichts doppelt.
 Kennt weder Bibliothek noch Oberfläche und importiert youtube_app nie."""
 import hashlib
 import math
@@ -31,9 +35,14 @@ HALB = ".laut.teil"                 # keine Medienendung: Ein Rest gelangt nie i
 MINDEST_DB = 0.5                    # darunter hört es niemand, dafür wird kein Ton neu geschrieben
 STUFE_DB = 20 * math.log10(2) / 4   # eine Stufe global_gain: Faktor 2^(1/4)
 ABWEICHUNG_DB = 1.0                 # so weit darf das Ergebnis vom Gewollten abliegen
-# Endung -> (ffmpeg-Format, Tonart, Bitrate); was hier fehlt, bleibt unverändert
-NEU_SCHREIBEN = {".mp4": ("mp4", "aac", "256k"), ".m4a": ("ipod", "aac", "256k"),
-                 ".mkv": ("matroska", "aac", "256k"), ".webm": ("webm", "libopus", "192k")}
+BEGRENZT_DBFS = -2.0                # hier fängt der Begrenzer; 1 dB Luft für das Komprimieren danach
+DURCHGAENGE = 3                     # der Begrenzer nimmt etwas Lautheit weg: nachlegen
+# Endung -> (ffmpeg-Format, Angaben für den Ton); was hier fehlt, bleibt unverändert
+_AAC = ("-c:a", "aac", "-b:a", "256k")
+NEU_SCHREIBEN = {".mp4": ("mp4", (*_AAC, "-movflags", "+faststart")),
+                 ".m4a": ("ipod", (*_AAC, "-movflags", "+faststart")),
+                 ".mkv": ("matroska", _AAC), ".webm": ("webm", ("-c:a", "libopus", "-b:a", "192k")),
+                 ".mp3": ("mp3", ("-c:a", "libmp3lame", "-q:a", "0", "-id3v2_version", "3"))}
 
 _OHNE_FENSTER = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _RUHIG = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
@@ -133,25 +142,21 @@ def mp3_verstellen(pfad, stufen):
         _mp3_verstellen(daten, stufen)
 
 
-def _stufen(db):
-    """Lauter nie mehr als erlaubt (die Spitze bliebe sonst nicht unter dem
-    Grenzwert), leiser auf die nächste Stufe."""
-    return math.floor(db / STUFE_DB) if db > 0 else round(db / STUFE_DB)
-
-
 # -------------------------------------------------------- alles andere
 
-def _ton_neu_schreiben(ffmpeg, quelle, ziel, db, abbruch):
+def _ton_neu_schreiben(ffmpeg, quelle, ziel, db, begrenzen, abbruch):
     """`quelle` nach `ziel`: Ton um `db` verändert, alles übrige kopiert."""
-    form, art, rate = NEU_SCHREIBEN[os.path.splitext(quelle)[1].lower()]
+    form, ton = NEU_SCHREIBEN[os.path.splitext(quelle)[1].lower()]
+    filter_ = f"volume={db:.2f}dB"
+    if begrenzen:
+        filter_ += f",alimiter=limit={10 ** (BEGRENZT_DBFS / 20):.4f}:level=false:latency=true"
     griff = lautheit._geteilter_lesegriff(quelle)
     try:
         p = subprocess.Popen(
             [ffmpeg, "-hide_banner", "-loglevel", "error", "-xerror", "-y", "-fd", "0", "-i", "fd:",
              # Kapitel schreibt ffmpeg selbst neu; als Datenspur kopiert, scheitert MP4 daran
              "-map", "0", "-map", "-0:d", "-map_metadata", "0", "-map_chapters", "0",
-             "-c", "copy", "-c:a", art, "-b:a", rate, "-filter:a", f"volume={db:.2f}dB",
-             *(("-movflags", "+faststart") if form in ("mp4", "ipod") else ()), "-f", form, ziel],
+             "-c", "copy", *ton, "-filter:a", filter_, "-f", form, ziel],
             stdin=griff, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
             creationflags=_OHNE_FENSTER | _RUHIG)
     finally:
@@ -192,24 +197,36 @@ def _angleichen(ffmpeg, pfad, ersetzen, abbruch):
     vorher = lautheit.messen(ffmpeg, pfad)
     if vorher is None:
         raise NichtMoeglich("keine Messung möglich")
-    db = lautheit.angleich_db(vorher["lufs"], vorher["spitze"])
-    if mp3:
-        db = _stufen(db) * STUFE_DB
-    if abs(db) < MINDEST_DB:
+    if vorher["lufs"] is None or vorher["lufs"] <= lautheit.STILLE_LUFS:
+        return 0.0                                    # ohne Ton oder Stille
+    db = min(lautheit.BEZUG_LUFS - vorher["lufs"], lautheit.MAX_DB)
+    if abs(db) < (STUFE_DB / 2 if mp3 else MINDEST_DB):
         return 0.0
+    # Eine halbe Stufe über dem Grenzwert übersteuert noch nichts und erspart
+    # der MP3 das neue Komprimieren.
+    begrenzen = db > 0 and vorher["spitze"] + db > lautheit.SPITZE_DBTP + (STUFE_DB / 2 if mp3 else 0)
     if abbruch():
         raise Abgebrochen()
     # Kurzer Name: Der Pfad wird nie länger als der eines üblichen Titels
     halb = os.path.join(os.path.dirname(pfad),
                         hashlib.sha1(os.path.basename(pfad).encode("utf-8")).hexdigest()[:16] + HALB)
     try:
-        if mp3:
+        if mp3 and not begrenzen:
+            stufen = round(db / STUFE_DB)
+            db = stufen * STUFE_DB
             with os.fdopen(lautheit._geteilter_lesegriff(pfad), "rb") as von, open(halb, "wb") as nach:
                 shutil.copyfileobj(von, nach, 1 << 20)
-            mp3_verstellen(halb, _stufen(db))
+            mp3_verstellen(halb, stufen)
+            nachher = lautheit.messen(ffmpeg, halb)
         else:
-            _ton_neu_schreiben(ffmpeg, pfad, halb, db, abbruch)
-        nachher = lautheit.messen(ffmpeg, halb)
+            mehr = 0.0
+            for _ in range(DURCHGAENGE):
+                _ton_neu_schreiben(ffmpeg, pfad, halb, db + mehr, begrenzen, abbruch)
+                nachher = lautheit.messen(ffmpeg, halb)
+                fehlt = vorher["lufs"] + db - nachher["lufs"] if nachher and nachher["lufs"] is not None else 0
+                if not begrenzen or abs(fehlt) < MINDEST_DB / 2:
+                    break
+                mehr += fehlt
         if not nachher or nachher["lufs"] is None or (
                 abs(nachher["lufs"] - vorher["lufs"] - db) > ABWEICHUNG_DB):
             raise NichtMoeglich("das Ergebnis klang nicht wie gewollt")

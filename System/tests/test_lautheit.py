@@ -50,9 +50,9 @@ def warten(bedingung, sekunden=20):
 # ------------------------------------------------------------------ Faktor
 
 @pytest.mark.parametrize("lufs, spitze, db", [
-    (-6.2, 0.5, -11.8),          # laut: volle Absenkung, die Spitze spielt keine Rolle
-    (-18.0, -3.0, 0.0),          # schon auf dem Bezug
-    (-26.0, -20.0, 8.0),         # leise mit Luft: ganz auf den Bezug
+    (-6.2, 0.5, -7.8),           # laut: volle Absenkung, die Spitze spielt keine Rolle
+    (-14.0, -3.0, 0.0),          # schon auf dem Bezug: so laut wie Spotify und YouTube
+    (-26.0, -20.0, 12.0),        # leise mit Luft: ganz auf den Bezug
     (-26.0, -5.0, 4.0),          # leise mit wenig Luft: nur bis -1 dBTP
     (-26.0, -0.5, 0.0),          # Spitze schon über -1: nie verstärken, aber auch nicht leiser machen
     (-55.0, -40.0, 24.0),        # höchstens +24 dB
@@ -234,7 +234,7 @@ def _eintrag(pfad, key="abcdefghijk|audio"):
 
 @braucht_ffmpeg
 def test_server_nennt_den_wert_je_titel(tmp_path):
-    key = _eintrag(ton(tmp_path / "a.wav", -3))
+    key = _eintrag(ton(tmp_path / "a.wav", 3))
     d = youtube_app.lautheit_holen(key, 15)
     assert d["id"] == key and d["db"] < 0 and d["laeuft"] is False
     assert youtube_app.lautheit_werte() == {key: d["db"]}
@@ -267,4 +267,4 @@ def test_download_ruft_die_messung_auf():
 
 
 def test_faktor_und_dezibel_passen_zusammen():
-    assert 10 ** (lautheit.angleich_db(-12, -1) / 20) == pytest.approx(math.sqrt(0.2512), abs=0.001)
+    assert 10 ** (lautheit.angleich_db(-8, -1) / 20) == pytest.approx(math.sqrt(0.2512), abs=0.001)

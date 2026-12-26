@@ -26,7 +26,7 @@ from test_lautheit import FFMPEG, braucht_ffmpeg, ton  # noqa: E402
 
 FFPROBE = os.path.join(SYSTEM, "bin", "ffprobe.exe")
 MP3 = ("-c:a", "libmp3lame", "-q:a", "0")
-LAUT = 3                            # so erzeugt liegt der Testton rund 6 dB über dem Bezug
+LAUT = 6                            # so erzeugt liegt der Testton rund 5 dB über dem Bezug
 
 
 def ff(*args):
@@ -67,17 +67,16 @@ def video(tmp_path, db=LAUT, name="film.mp4", tonart=("-c:a", "libopus")):
 # ------------------------------------------------------------------- MP3
 
 @braucht_ffmpeg
-@pytest.mark.parametrize("db", [LAUT, 0, -9, -14])
+@pytest.mark.parametrize("db", [LAUT, 3, -9, -14])
 def test_mp3_klingt_danach_wie_der_bezug(tmp_path, db):
     pfad = ton(tmp_path / "lied.mp3", db, zusatz=MP3)
     vorher = lautheit.messen(FFMPEG, pfad)
-    soll = lautheit.angleich_db(vorher["lufs"], vorher["spitze"])
-    assert abs(soll) > 1.5, "der Testton muss etwas zu tun geben"
+    assert abs(vorher["lufs"] - lautheit.BEZUG_LUFS) > 1.5, "der Testton muss etwas zu tun geben"
     getan = lautheit_datei.angleichen(FFMPEG, pfad)
     nachher = lautheit.messen(FFMPEG, pfad)
-    assert getan == pytest.approx(soll, abs=0.8 if soll < 0 else 1.6)
+    assert nachher["lufs"] == pytest.approx(lautheit.BEZUG_LUFS, abs=0.8), "höchstens eine halbe Stufe daneben"
     assert nachher["lufs"] - vorher["lufs"] == pytest.approx(getan, abs=0.2)
-    assert nachher["spitze"] <= max(lautheit.SPITZE_DBTP, vorher["spitze"]) + 0.2
+    assert nachher["spitze"] <= max(0, vorher["spitze"])
     assert os.listdir(tmp_path) == ["lied.mp3"], "keine zweite Datei"
 
 
@@ -181,6 +180,49 @@ def test_mp4_hat_danach_ton_den_jedes_handy_kann(tmp_path):
     assert [s["codec_name"] for s in probe(pfad)["streams"] if s["codec_type"] == "audio"] == ["aac"]
 
 
+# -------------------------------------------- leise, aber mit lauten Spitzen
+
+def mit_spitzen(pfad, *zusatz):
+    """Leises Rauschen mit einem lauten Knacks je Sekunde: rund 14 dB unter dem
+    Bezug, aber ohne Luft nach oben."""
+    ff("-f", "lavfi", "-i", "anoisesrc=color=pink:seed=3:duration=6:sample_rate=48000,volume=-14dB",
+       "-f", "lavfi", "-i", "aevalsrc='0.9*lt(mod(t,1),0.0004)':s=48000:d=6",
+       "-filter_complex", "[0:a][1:a]amix=inputs=2:normalize=0,pan=stereo|c0=c0|c1=c0", *zusatz, pfad)
+    return str(pfad)
+
+
+@braucht_ffmpeg
+@pytest.mark.parametrize("name,zusatz", [("leise.mp3", (*MP3, "-metadata", "title=Leises Lied")),
+                                         ("leise.m4a", ("-c:a", "aac", "-metadata", "title=Leises Lied"))])
+def test_auch_leises_mit_lauten_spitzen_kommt_auf_den_gemeinsamen_wert(tmp_path, name, zusatz):
+    """Der Besitzer: „Wir fixieren, dass es für alles angeglichen ist.“ Beim
+    Abspielen bremste hier der Schutz vor Übersteuerung; 7 von 151 Titeln blieben leiser."""
+    pfad = mit_spitzen(tmp_path / name, *zusatz)
+    vorher = lautheit.messen(FFMPEG, pfad)
+    assert vorher["lufs"] < lautheit.BEZUG_LUFS - 6 and vorher["spitze"] > -3
+    assert lautheit_datei.angleichen(FFMPEG, pfad) > 6
+    nachher = lautheit.messen(FFMPEG, pfad)
+    assert nachher["lufs"] == pytest.approx(lautheit.BEZUG_LUFS, abs=0.6)
+    assert nachher["spitze"] <= 0, "nichts übersteuert"
+    p = probe(pfad)
+    assert p["format"]["tags"]["title"] == "Leises Lied" and float(p["format"]["duration"]) == pytest.approx(6, abs=0.1)
+    assert p["streams"][0]["codec_name"] == ("mp3" if name.endswith("mp3") else "aac")
+    assert lautheit_datei.angleichen(FFMPEG, pfad) == 0 and os.listdir(tmp_path) == [name]
+
+
+@braucht_ffmpeg
+def test_mp3_mit_spitzen_behaelt_cover_und_kennung(tmp_path):
+    roh = mit_spitzen(tmp_path / "k.mp3", *MP3)
+    ff("-f", "lavfi", "-i", "testsrc=s=300x300", "-frames:v", "1", tmp_path / "c.jpg")
+    pfad = str(tmp_path / "lied.mp3")
+    ff("-i", roh, "-i", tmp_path / "c.jpg", "-map", "0", "-map", "1", "-c", "copy", "-id3v2_version", "3", pfad)
+    assert app._id_tag_schreiben(pfad, "abcdefghijk")
+    assert lautheit_datei.angleichen(FFMPEG, pfad) > 6
+    assert [(s["codec_name"], s["disposition"]["attached_pic"]) for s in probe(pfad)["streams"]] == [
+        ("mp3", 0), ("mjpeg", 1)]
+    assert app._id_tag_lesen(pfad) == "abcdefghijk"
+
+
 # -------------------------------------------------------------- Vorsicht
 
 @braucht_ffmpeg
@@ -210,7 +252,7 @@ def test_misslungenes_ergebnis_ersetzt_nie_das_original(tmp_path, monkeypatch):
     vorher = bytes_von(pfad)
     echt = lautheit_datei._ton_neu_schreiben
     monkeypatch.setattr(lautheit_datei, "_ton_neu_schreiben",
-                        lambda ffmpeg, quelle, ziel, db, abbruch: echt(ffmpeg, quelle, ziel, db - 6, abbruch))
+                        lambda ffmpeg, quelle, ziel, db, *rest: echt(ffmpeg, quelle, ziel, db - 6, *rest))
     with pytest.raises(lautheit_datei.NichtMoeglich):
         lautheit_datei.angleichen(FFMPEG, pfad)
     assert bytes_von(pfad) == vorher and os.listdir(tmp_path) == ["film.mp4"]

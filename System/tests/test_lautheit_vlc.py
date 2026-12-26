@@ -117,7 +117,7 @@ def test_echter_vlc_gleicht_15_lu_aus(tmp_path):
         pytest.skip("VLC nicht installiert")
     # VLC hebt höchstens um 20 - 12,04 = 7,96 dB an; das Paar bleibt darunter.
     f32 = ("-c:a", "pcm_f32le")
-    laut, leise = ton(tmp_path / "laut.wav", 4, zusatz=f32), ton(tmp_path / "leise.wav", -11, zusatz=f32)
+    laut, leise = ton(tmp_path / "laut.wav", 8, zusatz=f32), ton(tmp_path / "leise.wav", -7, zusatz=f32)
     roh, aus = [], []
     for datei in (leise, laut):
         m = lautheit.messen(FFMPEG, datei)
